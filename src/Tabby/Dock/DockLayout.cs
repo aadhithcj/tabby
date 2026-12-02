@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace Tabby.Dock;
 
@@ -50,6 +50,8 @@ public sealed class DockLayout : IDockLayout
 
 	public bool ShowWeather { get; set; }
 
+	public bool ShowStats { get; set; } = true;
+
 	public List<string> WidgetOrder { get; set; } = new List<string>();
 
 	public static DockLayout From(IDockLayout l)
@@ -71,6 +73,7 @@ public sealed class DockLayout : IDockLayout
 		bool flag13 = (dockLayout.ShowBattery = flag11);
 		bool showTodo = (dockLayout.ShowWater = flag13);
 		dockLayout.ShowTodo = showTodo;
+		dockLayout.ShowStats = false;
 		dockLayout.ShowClock = true;
 		return dockLayout;
 	}

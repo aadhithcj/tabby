@@ -109,6 +109,8 @@ public class Flyout : Window
 
 	protected bool Reusable { get; set; } = true;
 
+	protected bool SmoothOpen { get; set; }
+
 	public bool IsMenu => !Reusable;
 
 	protected double CardGap { get; set; } = 10.0;
@@ -477,12 +479,11 @@ public class Flyout : Window
 		_host.Opacity = 0.0;
 		_scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
 		_scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-		ScaleTransform scale = _scale;
-		double scaleX = (_scale.ScaleY = 0.92);
-		scale.ScaleX = scaleX;
-		double num3 = Math.Min(14.0, CardGap + 6.0);
+		double num3 = (SmoothOpen ? 6.0 : Math.Min(14.0, CardGap + 6.0));
+		double startScale = (SmoothOpen ? 0.97 : 0.92);
 		_move.BeginAnimation(TranslateTransform.YProperty, null);
 		_move.Y = num3;
+		_scale.ScaleX = (_scale.ScaleY = startScale);
 		new WindowInteropHelper(this).EnsureHandle();
 		nint num4 = Win32.ForegroundRoot();
 		if (num != 0)
@@ -509,10 +510,13 @@ public class Flyout : Window
 		Perf.Mark("active");
 		int generation = _generation;
 		Snapshot(on: true);
+		var openEase = (SmoothOpen ? Motion.Out : Motion.Spring);
+		double openMs = (SmoothOpen ? 180.0 : 460.0);
+		double fromScale = (SmoothOpen ? 0.97 : 0.92);
 		Motion.To(_host, UIElement.OpacityProperty, 1.0, 130.0, Motion.Out, null, 0.0);
-		Motion.To(_scale, ScaleTransform.ScaleXProperty, 1.0, 460.0, Motion.Spring, null, 0.92);
-		Motion.To(_scale, ScaleTransform.ScaleYProperty, 1.0, 460.0, Motion.Spring, null, 0.92);
-		Motion.To(_move, TranslateTransform.YProperty, 0.0, 460.0, Motion.Spring, () =>
+		Motion.To(_scale, ScaleTransform.ScaleXProperty, 1.0, openMs, openEase, null, fromScale);
+		Motion.To(_scale, ScaleTransform.ScaleYProperty, 1.0, openMs, openEase, null, fromScale);
+		Motion.To(_move, TranslateTransform.YProperty, 0.0, openMs, openEase, () =>
 		{
 			if (generation == _generation && !_hiding)
 			{
@@ -520,7 +524,7 @@ public class Flyout : Window
 			}
 		}, num3);
 		Shown?.Invoke();
-		Perf.Watch(GetType().Name, Motion.Ms(460.0).TotalMilliseconds);
+		Perf.Watch(GetType().Name, Motion.Ms(openMs).TotalMilliseconds);
 	}
 
 	protected void Refit()

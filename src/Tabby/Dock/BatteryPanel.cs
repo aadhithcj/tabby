@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -107,7 +107,7 @@ public sealed class BatteryPanel : Flyout
 		Update();
 		int index = _root.Children.IndexOf(_modes);
 		string current = PowerMode.Current();
-		Border border = Ui.Segmented(new string[3] { "Efficiency", "Balanced", "Performance" }, current, PowerMode.Set);
+		Border border = Ui.Segmented(new string[3] { "Silent", "Balanced", "Turbo" }, current, PowerMode.Set);
 		_root.Children.RemoveAt(index);
 		_root.Children.Insert(index, border);
 		_modes = border;

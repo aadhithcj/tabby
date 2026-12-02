@@ -1,5 +1,8 @@
-﻿using System;
+using System;
+using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace Tabby.Dock;
 
@@ -11,7 +14,134 @@ internal static class PowerMode
 
 	private static readonly Guid Balanced = Guid.Empty;
 
+	private const ushort VkLControl = 162;
+
+	private const ushort VkLShift = 160;
+
+	private const ushort VkLMenu = 164;
+
+	private const ushort VkF16 = 127;
+
+	private const ushort VkF17 = 128;
+
+	private const ushort VkF18 = 129;
+
+	private static readonly string GHelperConfigPath = Path.Combine(
+		Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+		"GHelper",
+		"config.json");
+
+	private static string? _optimisticMode;
+
+	private static DateTime _optimisticAtUtc;
+
 	public static string Current()
+	{
+		if (IsGHelperRunning())
+		{
+			if (_optimisticMode != null && DateTime.UtcNow - _optimisticAtUtc < TimeSpan.FromSeconds(4.0))
+			{
+				try
+				{
+					if (!File.Exists(GHelperConfigPath) || File.GetLastWriteTimeUtc(GHelperConfigPath) <= _optimisticAtUtc)
+					{
+						return _optimisticMode;
+					}
+				}
+				catch (Exception)
+				{
+					return _optimisticMode;
+				}
+			}
+			string? gHelperMode = ReadGHelperMode();
+			if (gHelperMode != null)
+			{
+				_optimisticMode = null;
+				return gHelperMode;
+			}
+		}
+		return ReadWindowsMode();
+	}
+
+	public static void Set(string mode)
+	{
+		if (IsGHelperRunning())
+		{
+			ushort key = ResolveGHelperKey(mode);
+			_optimisticMode = mode;
+			_optimisticAtUtc = DateTime.UtcNow;
+			if (WinKey.SendChord(VkLControl, VkLShift, VkLMenu, key))
+			{
+				return;
+			}
+		}
+		SetWindowsMode(mode);
+	}
+
+	private static bool IsGHelperRunning()
+	{
+		Process[] procs = Process.GetProcessesByName("GHelper");
+		bool running = procs.Length > 0;
+		for (int i = 0; i < procs.Length; i++)
+		{
+			procs[i].Dispose();
+		}
+		return running;
+	}
+
+	private static string? ReadGHelperMode()
+	{
+		try
+		{
+			if (!File.Exists(GHelperConfigPath))
+			{
+				return null;
+			}
+			using FileStream stream = File.OpenRead(GHelperConfigPath);
+			using JsonDocument doc = JsonDocument.Parse(stream);
+			if (doc.RootElement.TryGetProperty("performance_mode", out JsonElement val) && val.TryGetInt32(out int num))
+			{
+				return num switch
+				{
+					2 => "Silent",
+					1 => "Turbo",
+					_ => "Balanced"
+				};
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return null;
+	}
+
+	private static ushort ResolveGHelperKey(string mode)
+	{
+		(string keyName, ushort fallback) = mode switch
+		{
+			"Silent" => ("keybind_profile_2", VkF16),
+			"Turbo" => ("keybind_profile_1", VkF18),
+			_ => ("keybind_profile_0", VkF17)
+		};
+		try
+		{
+			if (File.Exists(GHelperConfigPath))
+			{
+				using FileStream stream = File.OpenRead(GHelperConfigPath);
+				using JsonDocument doc = JsonDocument.Parse(stream);
+				if (doc.RootElement.TryGetProperty(keyName, out JsonElement val) && val.TryGetInt32(out int code) && code > 0 && code < 256)
+				{
+					return (ushort)code;
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return fallback;
+	}
+
+	private static string ReadWindowsMode()
 	{
 		try
 		{
@@ -19,16 +149,11 @@ internal static class PowerMode
 			{
 				return "Balanced";
 			}
-			string result;
 			if (scheme == Efficiency)
 			{
-				result = "Efficiency";
+				return "Silent";
 			}
-			else
-			{
-				result = ((scheme == Performance) ? "Performance" : "Balanced");
-			}
-			return result;
+			return (scheme == Performance) ? "Turbo" : "Balanced";
 		}
 		catch (Exception)
 		{
@@ -36,18 +161,14 @@ internal static class PowerMode
 		}
 	}
 
-	public static void Set(string mode)
+	private static void SetWindowsMode(string mode)
 	{
-		Guid guid;
-		if (mode == "Efficiency")
+		Guid scheme = mode switch
 		{
-			guid = Efficiency;
-		}
-		else
-		{
-			guid = ((!(mode == "Performance")) ? Balanced : Performance);
-		}
-		Guid scheme = guid;
+			"Silent" => Efficiency,
+			"Turbo" => Performance,
+			_ => Balanced
+		};
 		try
 		{
 			PowerSetActiveOverlayScheme(scheme);

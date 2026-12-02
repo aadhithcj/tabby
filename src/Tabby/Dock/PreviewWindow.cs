@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace Tabby.Dock;
@@ -34,10 +35,7 @@ public sealed class PreviewWindow : Window
 
 	private readonly List<(Thumbnail Thumb, FrameworkElement Slot)> _thumbs = new List<(Thumbnail, FrameworkElement)>();
 
-	private readonly SpringEase _ease = new SpringEase
-	{
-		Damping = 0.7
-	};
+	private readonly IEasingFunction _ease = Motion.Out;
 
 	private readonly HashSet<nint> _closing = new HashSet<nint>();
 

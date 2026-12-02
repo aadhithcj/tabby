@@ -27,7 +27,16 @@ dotnet build .\Tabby.slnx -c Debug
 The per-user SDK installed for this project lives at
 `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`; the scripts use it automatically.
 
-## Publish
+## Install as Windows software
+
+```powershell
+.\install.ps1                 # builds, compiles dist\TabbySetup.exe, installs, and launches
+.\install.ps1 -SelfContained  # bundle the .NET runtime in the installer
+```
+
+Installs to `%LOCALAPPDATA%\Programs\Tabby`, creates a Start Menu shortcut, and registers **Tabby** in Windows **Installed apps** / **Programs and Features** with a proper uninstaller (`unins000.exe`).
+
+## Publish (standalone / portable)
 
 ```powershell
 .\publish.ps1                 # framework-dependent single file (~27 MB)
@@ -79,7 +88,10 @@ tabby/
   Tabby.slnx
   build.ps1
   publish.ps1
-  src/Tabby.Dock/
+  install.ps1
+  installer/
+    Tabby.iss
+  src/
     Tabby.Dock.csproj
     app.manifest
     app.ico

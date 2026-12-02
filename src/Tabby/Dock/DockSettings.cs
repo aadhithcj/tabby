@@ -121,11 +121,11 @@ public sealed class DockSettings : IDockLayout
 
 	public bool ShowWeather { get; set; }
 
+	public bool ShowStats { get; set; } = true;
+
 	public List<string> WidgetOrder { get; set; } = new List<string>();
 
 	public List<string> Toggles { get; set; }
-
-	public bool EthernetAdded { get; set; }
 
 	public List<PinnedApp> Pinned { get; set; }
 
@@ -269,14 +269,19 @@ public sealed class DockSettings : IDockLayout
 			dockSettings.AppsOn = "All";
 			dockSettings.Version = 3;
 		}
-		if (!dockSettings.EthernetAdded)
+		if (dockSettings.Version < 4)
 		{
-			dockSettings.EthernetAdded = true;
 			if (!dockSettings.Toggles.Contains("ethernet"))
 			{
 				int wifiIndex = dockSettings.Toggles.IndexOf("wifi");
 				dockSettings.Toggles.Insert((wifiIndex >= 0) ? (wifiIndex + 1) : 0, "ethernet");
 			}
+			if (!dockSettings.Toggles.Contains("clipboard"))
+			{
+				dockSettings.Toggles.Add("clipboard");
+			}
+			dockSettings.ShowStats = true;
+			dockSettings.Version = 4;
 			dockSettings.Save();
 		}
 		dockSettings.Usage = new Dictionary<string, AppUsage>(dockSettings.Usage, StringComparer.OrdinalIgnoreCase);
@@ -562,7 +567,7 @@ public sealed class DockSettings : IDockLayout
 
 	public DockSettings()
 	{
-		int num = 6;
+		int num = 7;
 		List<string> list = new List<string>(num);
 		CollectionsMarshal.SetCount(list, num);
 		Span<string> span = CollectionsMarshal.AsSpan(list);
@@ -570,10 +575,11 @@ public sealed class DockSettings : IDockLayout
 		span[1] = "ethernet";
 		span[2] = "bluetooth";
 		span[3] = "volume";
-		span[4] = "dark";
-		span[5] = "lock";
+		span[4] = "clipboard";
+		span[5] = "dark";
+		span[6] = "lock";
+		Version = 4;
 		Toggles = list;
-		EthernetAdded = true;
 		Pinned = new List<PinnedApp>();
 		AppFiles = new Dictionary<string, List<string>>();
 		AppIds = new Dictionary<string, string>();

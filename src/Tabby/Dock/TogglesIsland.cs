@@ -16,12 +16,13 @@ namespace Tabby.Dock;
 
 public sealed class TogglesIsland : Border, IDisposable
 {
-	public static readonly ToggleDef[] All = new ToggleDef[9]
+	public static readonly ToggleDef[] All = new ToggleDef[10]
 	{
 		new ToggleDef("wifi", "Wi-Fi", "\ue701", "#4DA3FF", "ms-settings:network-wifi", IsAction: false),
 		new ToggleDef("ethernet", "Ethernet", "\ue839", "#38BDF8", "ms-settings:network-ethernet", IsAction: false),
 		new ToggleDef("bluetooth", "Bluetooth", "\ue702", "#6E8BFF", "ms-settings:bluetooth", IsAction: false),
 		new ToggleDef("volume", "Volume", "\ue767", "#3FD0C9", "ms-settings:sound", IsAction: false),
+		new ToggleDef("clipboard", "Clipboard", "\ue77f", "#F59E0B", null, IsAction: false),
 		new ToggleDef("dark", "Dark mode", "\ue708", "#A78BFA", "ms-settings:colors", IsAction: false),
 		new ToggleDef("lock", "Lock screen", "\ue72e", "#D4D6E0", null, IsAction: true),
 		new ToggleDef("snip", "Screenshot", "\ue722", "#F472B6", null, IsAction: true),
@@ -98,6 +99,7 @@ public sealed class TogglesIsland : Border, IDisposable
 			HoldComplete();
 		};
 		SystemState.RadiosChanged += OnRadios;
+		ClipboardHistory.Changed += OnClipboard;
 		NetworkChange.NetworkAddressChanged += OnNetwork;
 		NetworkChange.NetworkAvailabilityChanged += OnNetwork;
 		SystemEvents.UserPreferenceChanged += OnPreference;
@@ -341,6 +343,13 @@ public sealed class TogglesIsland : Border, IDisposable
 				SystemState.Open("ms-settings:network-ethernet");
 			}));
 		}
+		if (def?.Id == "clipboard")
+		{
+			list.Add(new MenuEntry("\ue74d", "Clear clipboard history", () =>
+			{
+				ClipboardHistory.Clear(keepPinned: true);
+			}));
+		}
 		if (list.Count > 0)
 		{
 			list.Add(null);
@@ -407,6 +416,9 @@ public sealed class TogglesIsland : Border, IDisposable
 		case "volume":
 			Flyout.Toggle("volume", ring, () => new VolumePanel());
 			break;
+		case "clipboard":
+			Flyout.Toggle("clipboard", ring, () => new ClipboardPanel());
+			break;
 		case "dark":
 		{
 			bool flag = !SystemState.IsDarkMode();
@@ -425,6 +437,7 @@ public sealed class TogglesIsland : Border, IDisposable
 	{
 		RefreshRadios();
 		RefreshVolume();
+		RefreshClipboard();
 		if (_rings.TryGetValue("dark", out RingButton value))
 		{
 			bool flag = SystemState.IsDarkMode();
@@ -603,6 +616,26 @@ public sealed class TogglesIsland : Border, IDisposable
 		}
 	}
 
+	private void RefreshClipboard()
+	{
+		if (!_disposed && _rings.TryGetValue("clipboard", out RingButton ring))
+		{
+			int count = ClipboardHistory.Count;
+			ring.SetAction();
+			ring.ToolTip = Ui.Tip("Clipboard", count switch
+			{
+				0 => "Nothing copied yet",
+				1 => "1 saved item",
+				_ => $"{count} saved items"
+			}, "Click to view history");
+		}
+	}
+
+	private void OnClipboard()
+	{
+		Dispatcher.BeginInvoke(new Action(RefreshClipboard));
+	}
+
 	private void OnRadios()
 	{
 		Dispatcher.BeginInvoke(new Action(RefreshRadios));
@@ -624,6 +657,7 @@ public sealed class TogglesIsland : Border, IDisposable
 		_hold.Stop();
 		Flyout.Forget("toggles");
 		SystemState.RadiosChanged -= OnRadios;
+		ClipboardHistory.Changed -= OnClipboard;
 		NetworkChange.NetworkAddressChanged -= OnNetwork;
 		NetworkChange.NetworkAvailabilityChanged -= OnNetwork;
 		SystemEvents.UserPreferenceChanged -= OnPreference;

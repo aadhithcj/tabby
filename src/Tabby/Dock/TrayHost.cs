@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -233,7 +234,41 @@ public static class TrayHost
 	private static void Announce()
 	{
 		_lastAnnounce = Environment.TickCount64;
-		SendNotifyMessage(65535, RegisterWindowMessage("TaskbarCreated"), 0, 0);
+		uint msg = RegisterWindowMessage("TaskbarCreated");
+		if (msg == 0)
+		{
+			return;
+		}
+		uint ownPid = (uint)Environment.ProcessId;
+		Dictionary<uint, bool> skipPid = new Dictionary<uint, bool>();
+		Win32.EnumWindows((nint hwnd, nint _) =>
+		{
+			Win32.GetWindowThreadProcessId(hwnd, out var pid);
+			if (pid == 0 || pid == ownPid)
+			{
+				return true;
+			}
+			string cls = Win32.ClassName(hwnd);
+			if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Windows.UI.Core.CoreWindow")
+			{
+				return true;
+			}
+			if (!skipPid.TryGetValue(pid, out bool skip))
+			{
+				string? exe = Win32.ProcessPath(pid);
+				string name = (exe != null ? Path.GetFileNameWithoutExtension(exe) : "") ?? "";
+				skip = string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase)
+					|| name.StartsWith("Lively", StringComparison.OrdinalIgnoreCase)
+					|| name.StartsWith("wallpaper", StringComparison.OrdinalIgnoreCase)
+					|| name.StartsWith("webwallpaper", StringComparison.OrdinalIgnoreCase);
+				skipPid[pid] = skip;
+			}
+			if (!skip)
+			{
+				SendNotifyMessage(hwnd, msg, 0, 0);
+			}
+			return true;
+		}, 0);
 	}
 
 	internal static T Aside<T>(Func<T> call)
@@ -462,10 +497,18 @@ public static class TrayHost
 		{
 			Publish();
 		}
+		nint currentExplorer = Win32.ExplorerTray();
+		if (currentExplorer != _explorer)
+		{
+			_explorer = currentExplorer;
+			if (currentExplorer != 0)
+			{
+				_announceDue = true;
+			}
+		}
 		if (!_aside && Win32.FindWindow("Shell_TrayWnd", null) != _window)
 		{
 			ToFront();
-			_announceDue = true;
 		}
 		if (_announceDue && Environment.TickCount64 - _lastAnnounce > 10000)
 		{

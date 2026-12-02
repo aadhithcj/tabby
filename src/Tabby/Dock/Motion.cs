@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -20,20 +20,11 @@ public static class Motion
 		EasingMode = EasingMode.EaseOut
 	});
 
-	public static readonly IEasingFunction Spring = Freeze(new SpringEase
-	{
-		Damping = 0.58
-	});
+	public static readonly IEasingFunction Spring = Smooth;
 
-	public static readonly IEasingFunction Bouncy = Freeze(new SpringEase
-	{
-		Damping = 0.42
-	});
+	public static readonly IEasingFunction Bouncy = Out;
 
-	public static readonly IEasingFunction Calm = Freeze(new SpringEase
-	{
-		Damping = 0.78
-	});
+	public static readonly IEasingFunction Calm = Out;
 
 	public static bool On { get; set; } = true;
 
@@ -164,9 +155,9 @@ public static class Motion
 					{
 						EasingMode = EasingMode.EaseOut
 					}),
-					(DoubleKeyFrame)new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(Ms(620.0)), new SpringEase
+					(DoubleKeyFrame)new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(Ms(320.0)), new CubicEase
 					{
-						Damping = 0.4
+						EasingMode = EasingMode.EaseOut
 					})
 				}
 			}, dp: TranslateTransform.YProperty);

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace Tabby.Dock;
 
@@ -49,6 +49,8 @@ public interface IDockLayout
 	bool ShowMedia { get; set; }
 
 	bool ShowWeather { get; set; }
+
+	bool ShowStats { get; set; }
 
 	List<string> WidgetOrder { get; set; }
 }

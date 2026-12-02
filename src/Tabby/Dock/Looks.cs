@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Tabby.Dock;
@@ -32,7 +32,7 @@ public static class Looks
 	private static Dictionary<string, string> All(string color, params (string Id, string Color)[] except)
 	{
 		Dictionary<string, string> dictionary = new Dictionary<string, string>();
-		string[] array = new string[8] { "logo", "apps", "todo", "water", "battery", "tray", "toggles", "clock" };
+		string[] array = new string[9] { "logo", "apps", "todo", "water", "battery", "tray", "toggles", "stats", "clock" };
 		foreach (string key in array)
 		{
 			dictionary[key] = color;

@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 
 namespace Tabby.Dock;
 
@@ -29,6 +29,7 @@ public static class DockLayoutExtensions
 		to.ShowFocus = from.ShowFocus;
 		to.ShowMedia = from.ShowMedia;
 		to.ShowWeather = from.ShowWeather;
+		to.ShowStats = from.ShowStats;
 		to.WidgetOrder = from.WidgetOrder.ToList();
 	}
 }

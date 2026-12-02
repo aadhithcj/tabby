@@ -84,6 +84,14 @@ public static class WinKey
 
 	private const ushort RWin = 92;
 
+	private const ushort VkControl = 17;
+
+	private const ushort VkLControl = 162;
+
+	private const ushort VkRControl = 163;
+
+	private const ushort VkEscape = 27;
+
 	private const ushort Mask = 232;
 
 	private static readonly object Gate = new object();
@@ -103,6 +111,8 @@ public static class WinKey
 	private static long _downAt;
 
 	private static bool _other;
+
+	private static bool _withCtrl;
 
 	private static bool _eventsWired;
 
@@ -166,6 +176,7 @@ public static class WinKey
 			{
 				_winDown = false;
 				_other = false;
+				_withCtrl = false;
 			};
 		}
 	}
@@ -203,6 +214,7 @@ public static class WinKey
 			_threadId = 0u;
 			_winDown = false;
 			_other = false;
+			_withCtrl = false;
 		}
 	}
 
@@ -213,6 +225,7 @@ public static class WinKey
 		_thread = null;
 		_winDown = false;
 		_other = false;
+		_withCtrl = false;
 		if (tid != 0)
 		{
 			PostThreadMessage(tid, WmQuit, 0, 0);
@@ -234,6 +247,7 @@ public static class WinKey
 			bool isUp = m == WmKeyUp || m == WmSysKeyUp;
 			uint vkCode = kbd.VkCode;
 			bool isWin = vkCode == LWin || vkCode == RWin;
+			bool isCtrl = vkCode == VkControl || vkCode == VkLControl || vkCode == VkRControl;
 			if (!injected)
 			{
 				if (isWin && isDown)
@@ -242,9 +256,14 @@ public static class WinKey
 					if (fresh)
 					{
 						_other = false;
+						_withCtrl = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
 						_downAt = Environment.TickCount64;
 					}
 					_winDown = true;
+				}
+				else if (isDown && _winDown && isCtrl)
+				{
+					_withCtrl = true;
 				}
 				else if (isDown && _winDown && !isWin)
 				{
@@ -255,14 +274,25 @@ public static class WinKey
 					_winDown = false;
 					if (!_other)
 					{
-						bool masked = SendMaskAndRelease((ushort)vkCode);
-						Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+						if (_withCtrl)
 						{
-							DockWindow.ToggleLauncherHere(fromWinKey: true);
-						});
-						if (masked)
+							bool ctrlHeld = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+							if (SendStartMenu((ushort)vkCode, ctrlHeld))
+							{
+								return 1;
+							}
+						}
+						else
 						{
-							return 1;
+							bool masked = SendMaskAndRelease((ushort)vkCode);
+							Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+							{
+								DockWindow.ToggleLauncherHere(fromWinKey: true);
+							});
+							if (masked)
+							{
+								return 1;
+							}
 						}
 					}
 				}
@@ -303,6 +333,58 @@ public static class WinKey
 			}
 		};
 		return SendInput((uint)array.Length, array, Marshal.SizeOf<Input>()) == (uint)array.Length;
+	}
+
+	private static bool SendStartMenu(ushort winVk, bool ctrlHeld)
+	{
+		Input[] array = (ctrlHeld
+			? new Input[5]
+			{
+				KeyInput(Mask, 0u),
+				KeyInput(Mask, KeyUp),
+				KeyInput(winVk, KeyUp),
+				KeyInput(VkEscape, 0u),
+				KeyInput(VkEscape, KeyUp)
+			}
+			: new Input[7]
+			{
+				KeyInput(Mask, 0u),
+				KeyInput(Mask, KeyUp),
+				KeyInput(winVk, KeyUp),
+				KeyInput(VkLControl, 0u),
+				KeyInput(VkEscape, 0u),
+				KeyInput(VkEscape, KeyUp),
+				KeyInput(VkLControl, KeyUp)
+			});
+		return SendInput((uint)array.Length, array, Marshal.SizeOf<Input>()) == (uint)array.Length;
+	}
+
+	internal static bool SendChord(params ushort[] vks)
+	{
+		if (vks == null || vks.Length == 0)
+		{
+			return false;
+		}
+		Input[] array = new Input[vks.Length * 2];
+		for (int i = 0; i < vks.Length; i++)
+		{
+			array[i] = KeyInput(vks[i], 0u);
+			array[vks.Length + i] = KeyInput(vks[vks.Length - 1 - i], KeyUp);
+		}
+		return SendInput((uint)array.Length, array, Marshal.SizeOf<Input>()) == (uint)array.Length;
+	}
+
+	private static Input KeyInput(ushort vk, uint flags)
+	{
+		return new Input
+		{
+			Type = 1u,
+			Key = new KeybdInput
+			{
+				Vk = vk,
+				Flags = flags
+			}
+		};
 	}
 
 	[DllImport("user32.dll", SetLastError = true)]

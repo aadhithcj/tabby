@@ -1,4 +1,7 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -186,6 +189,146 @@ public static class Audio
 		int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
 	}
 
+	public sealed record AppSession(string Key, uint ProcessId, string Name, string? ExePath, int Volume, bool Muted, bool Active, bool IsSystemSounds);
+
+	[ComImport]
+	[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A916F")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IAudioSessionManager2
+	{
+		[PreserveSig]
+		int GetAudioSessionControl(nint sessionGuid, uint flags, out IAudioSessionControl control);
+
+		[PreserveSig]
+		int GetSimpleAudioVolume(nint sessionGuid, uint flags, out ISimpleAudioVolume volume);
+
+		[PreserveSig]
+		int GetSessionEnumerator(out IAudioSessionEnumerator enumerator);
+
+		[PreserveSig]
+		int RegisterSessionNotification(nint notification);
+
+		[PreserveSig]
+		int UnregisterSessionNotification(nint notification);
+
+		[PreserveSig]
+		int RegisterDuckNotification(string sessionId, nint notification);
+
+		[PreserveSig]
+		int UnregisterDuckNotification(nint notification);
+	}
+
+	[ComImport]
+	[Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IAudioSessionEnumerator
+	{
+		[PreserveSig]
+		int GetCount(out int count);
+
+		[PreserveSig]
+		int GetSession(int index, out IAudioSessionControl session);
+	}
+
+	[ComImport]
+	[Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IAudioSessionControl
+	{
+		[PreserveSig]
+		int GetState(out int state);
+
+		[PreserveSig]
+		int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+
+		[PreserveSig]
+		int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string value, ref Guid ctx);
+
+		[PreserveSig]
+		int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+
+		[PreserveSig]
+		int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string value, ref Guid ctx);
+
+		[PreserveSig]
+		int GetGroupingParam(out Guid param);
+
+		[PreserveSig]
+		int SetGroupingParam(ref Guid param, ref Guid ctx);
+
+		[PreserveSig]
+		int RegisterAudioSessionNotification(nint notifications);
+
+		[PreserveSig]
+		int UnregisterAudioSessionNotification(nint notifications);
+	}
+
+	[ComImport]
+	[Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IAudioSessionControl2
+	{
+		[PreserveSig]
+		int GetState(out int state);
+
+		[PreserveSig]
+		int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+
+		[PreserveSig]
+		int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string value, ref Guid ctx);
+
+		[PreserveSig]
+		int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+
+		[PreserveSig]
+		int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string value, ref Guid ctx);
+
+		[PreserveSig]
+		int GetGroupingParam(out Guid param);
+
+		[PreserveSig]
+		int SetGroupingParam(ref Guid param, ref Guid ctx);
+
+		[PreserveSig]
+		int RegisterAudioSessionNotification(nint notifications);
+
+		[PreserveSig]
+		int UnregisterAudioSessionNotification(nint notifications);
+
+		[PreserveSig]
+		int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+
+		[PreserveSig]
+		int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+
+		[PreserveSig]
+		int GetProcessId(out uint pid);
+
+		[PreserveSig]
+		int IsSystemSoundsSession();
+
+		[PreserveSig]
+		int SetDuckingPreference([MarshalAs(UnmanagedType.Bool)] bool optOut);
+	}
+
+	[ComImport]
+	[Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface ISimpleAudioVolume
+	{
+		[PreserveSig]
+		int SetMasterVolume(float level, ref Guid ctx);
+
+		[PreserveSig]
+		int GetMasterVolume(out float level);
+
+		[PreserveSig]
+		int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+
+		[PreserveSig]
+		int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+	}
+
 	public static (int Volume, bool Muted, string Device) Read()
 	{
 		try
@@ -242,6 +385,190 @@ public static class Audio
 	public static IDisposable Listen(Action changed)
 	{
 		return new Listener(changed);
+	}
+
+	public static List<AppSession> ReadSessions()
+	{
+		Dictionary<string, AppSession> map = new Dictionary<string, AppSession>(StringComparer.OrdinalIgnoreCase);
+		try
+		{
+			ForEachSession((IAudioSessionControl2 ctrl2, ISimpleAudioVolume vol, int state) =>
+			{
+				if (state == 2)
+				{
+					return;
+				}
+				bool isSys = ctrl2.IsSystemSoundsSession() == 0;
+				ctrl2.GetProcessId(out uint pid);
+				if (!isSys && pid == 0)
+				{
+					return;
+				}
+				vol.GetMasterVolume(out float level);
+				vol.GetMute(out bool muted);
+				int pct = (int)Math.Round(Math.Clamp(level, 0f, 1f) * 100f);
+				bool active = state == 1;
+				if (isSys)
+				{
+					const string sysKey = "sys";
+					if (!map.ContainsKey(sysKey))
+					{
+						map[sysKey] = new AppSession(sysKey, 0u, "System Sounds", null, pct, muted, active, IsSystemSounds: true);
+					}
+					return;
+				}
+				string? exe = Win32.ProcessPath(pid);
+				string name = "";
+				if (exe != null)
+				{
+					name = AppsIsland.ProgramName(exe);
+				}
+				if (string.IsNullOrWhiteSpace(name) && ctrl2.GetDisplayName(out string disp) == 0 && !string.IsNullOrWhiteSpace(disp) && !disp.StartsWith('@'))
+				{
+					name = disp.Trim();
+				}
+				if (string.IsNullOrWhiteSpace(name))
+				{
+					name = (exe != null ? Path.GetFileNameWithoutExtension(exe) : $"App ({pid})");
+				}
+				string key = (exe != null ? exe.ToLowerInvariant() : $"pid:{pid}");
+				if (map.TryGetValue(key, out AppSession? existing))
+				{
+					map[key] = existing with
+					{
+						Active = existing.Active || active,
+						Volume = Math.Max(existing.Volume, pct),
+						Muted = existing.Muted && muted
+					};
+				}
+				else
+				{
+					map[key] = new AppSession(key, pid, name, exe, pct, muted, active, IsSystemSounds: false);
+				}
+			});
+		}
+		catch (Exception)
+		{
+		}
+		return map.Values
+			.OrderBy(s => s.IsSystemSounds ? 1 : 0)
+			.ThenByDescending(s => s.Active)
+			.ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
+			.ToList();
+	}
+
+	public static void SetSessionVolume(string key, int volume)
+	{
+		try
+		{
+			float f = (float)Math.Clamp(volume, 0, 100) / 100f;
+			ForEachSession((IAudioSessionControl2 ctrl2, ISimpleAudioVolume vol, int state) =>
+			{
+				if (Matches(ctrl2, key))
+				{
+					Guid ctx = Guid.Empty;
+					vol.SetMasterVolume(f, ref ctx);
+					if (volume > 0)
+					{
+						vol.SetMute(mute: false, ref ctx);
+					}
+				}
+			});
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	public static void SetSessionMute(string key, bool mute)
+	{
+		try
+		{
+			ForEachSession((IAudioSessionControl2 ctrl2, ISimpleAudioVolume vol, int state) =>
+			{
+				if (Matches(ctrl2, key))
+				{
+					Guid ctx = Guid.Empty;
+					vol.SetMute(mute, ref ctx);
+				}
+			});
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static bool Matches(IAudioSessionControl2 ctrl2, string key)
+	{
+		bool isSys = ctrl2.IsSystemSoundsSession() == 0;
+		if (key == "sys")
+		{
+			return isSys;
+		}
+		if (isSys)
+		{
+			return false;
+		}
+		ctrl2.GetProcessId(out uint pid);
+		if (pid == 0)
+		{
+			return false;
+		}
+		string? exe = Win32.ProcessPath(pid);
+		string k = (exe != null ? exe.ToLowerInvariant() : $"pid:{pid}");
+		return string.Equals(k, key, StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static void ForEachSession(Action<IAudioSessionControl2, ISimpleAudioVolume, int> visitor)
+	{
+		IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+		IMMDevice device = null;
+		object mgrObj = null;
+		IAudioSessionEnumerator sessionEnum = null;
+		try
+		{
+			Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 1, out device));
+			Guid iid = typeof(IAudioSessionManager2).GUID;
+			Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23u, 0, out mgrObj));
+			IAudioSessionManager2 mgr = (IAudioSessionManager2)mgrObj;
+			Marshal.ThrowExceptionForHR(mgr.GetSessionEnumerator(out sessionEnum));
+			sessionEnum.GetCount(out int count);
+			for (int i = 0; i < count; i++)
+			{
+				if (sessionEnum.GetSession(i, out IAudioSessionControl ctrl) != 0 || ctrl == null)
+				{
+					continue;
+				}
+				try
+				{
+					if (ctrl is IAudioSessionControl2 ctrl2 && ctrl is ISimpleAudioVolume vol)
+					{
+						ctrl.GetState(out int state);
+						visitor(ctrl2, vol, state);
+					}
+				}
+				finally
+				{
+					Marshal.ReleaseComObject(ctrl);
+				}
+			}
+		}
+		finally
+		{
+			if (sessionEnum != null)
+			{
+				Marshal.ReleaseComObject(sessionEnum);
+			}
+			if (mgrObj != null)
+			{
+				Marshal.ReleaseComObject(mgrObj);
+			}
+			if (device != null)
+			{
+				Marshal.ReleaseComObject(device);
+			}
+			Marshal.ReleaseComObject(enumerator);
+		}
 	}
 
 	private static string DeviceName(IMMDevice device)

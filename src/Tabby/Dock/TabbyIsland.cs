@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -76,7 +76,7 @@ public sealed class TabbyIsland : Border
 		};
 		cell.PreviewMouseLeftButtonUp += (object _, MouseButtonEventArgs _) =>
 		{
-			Motion.Scale(content, cell.IsMouseOver ? hoverScale : 1.0, 520.0, Motion.Bouncy);
+			Motion.Scale(content, cell.IsMouseOver ? hoverScale : 1.0, 180.0, Motion.Out);
 		};
 		return cell;
 	}

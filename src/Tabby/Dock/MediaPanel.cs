@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -397,6 +397,15 @@ public sealed class MediaPanel : Flyout
 
 	private readonly Marquee _artist;
 
+	private readonly Image _artImage = new Image
+	{
+		Stretch = Stretch.UniformToFill
+	};
+
+	private readonly Border _artBox;
+
+	private Color? _accentFor;
+
 	private readonly TextBlock _device;
 
 	private readonly TextBlock _at;
@@ -484,16 +493,54 @@ public sealed class MediaPanel : Flyout
 		Grid.SetColumn(border, 1);
 		grid.Children.Add(border);
 		stackPanel.Children.Add(grid);
-		_title = new Marquee(17.0, White, bold: true)
-		{
-			Margin = new Thickness(0.0, 5.0, 0.0, 0.0)
-		};
+		_title = new Marquee(17.0, White, bold: true);
 		_artist = new Marquee(13.5, Faint, bold: true)
 		{
 			Margin = new Thickness(0.0, 1.0, 0.0, 0.0)
 		};
-		stackPanel.Children.Add(_title);
-		stackPanel.Children.Add(_artist);
+		RenderOptions.SetBitmapScalingMode(_artImage, BitmapScalingMode.HighQuality);
+		_artImage.Clip = new RectangleGeometry(new Rect(0.0, 0.0, 46.0, 46.0), 8.0, 8.0);
+		_artBox = new Border
+		{
+			Width = 48.0,
+			Height = 48.0,
+			CornerRadius = new CornerRadius(9.0),
+			BorderThickness = new Thickness(1.0),
+			BorderBrush = new SolidColorBrush(Color.FromArgb(40, byte.MaxValue, byte.MaxValue, byte.MaxValue)),
+			Background = new SolidColorBrush(Color.FromArgb(30, 0, 0, 0)),
+			Child = _artImage,
+			Margin = new Thickness(0.0, 0.0, 12.0, 0.0),
+			VerticalAlignment = VerticalAlignment.Center,
+			Visibility = Visibility.Collapsed
+		};
+		StackPanel trackInfo = new StackPanel
+		{
+			VerticalAlignment = VerticalAlignment.Center,
+			Children =
+			{
+				(UIElement)_title,
+				(UIElement)_artist
+			}
+		};
+		Grid.SetColumn(trackInfo, 1);
+		Grid trackRow = new Grid
+		{
+			Margin = new Thickness(0.0, 7.0, 0.0, 2.0),
+			ColumnDefinitions =
+			{
+				new ColumnDefinition
+				{
+					Width = GridLength.Auto
+				},
+				new ColumnDefinition()
+			},
+			Children =
+			{
+				(UIElement)_artBox,
+				(UIElement)trackInfo
+			}
+		};
+		stackPanel.Children.Add(trackRow);
 		_seek = new SeekBar
 		{
 			Height = 26.0,
@@ -603,50 +650,23 @@ public sealed class MediaPanel : Flyout
 			appIcon.ToolTip = ((text4 != null && text4.Length > 0) ? Ui.Tip(text4) : null);
 			ShowIcon(text3);
 		}
-		Color c;
-		if (now?.Art != _shownArt || !_drawnOnce)
+		Color c = Ui.AccentColor;
+		ImageSource imageSource = now?.Art;
+		if (!object.Equals(imageSource, _shownArt))
+		{
+			_shownArt = imageSource;
+			_artImage.Source = imageSource;
+			_artBox.Visibility = ((imageSource != null) ? Visibility.Visible : Visibility.Collapsed);
+		}
+		if (!_drawnOnce || _accentFor != c)
 		{
 			_drawnOnce = true;
-			_shownArt = now?.Art;
+			_accentFor = c;
 			_backdrop.Children.Clear();
-			ImageSource imageSource = now?.Art;
-			if (imageSource != null)
+			_backdrop.Children.Add(new Border
 			{
-				_backdrop.Children.Add(new Border
-				{
-					Background = Brushes.Black
-				});
-				_backdrop.Children.Add(new Image
-				{
-					Source = imageSource,
-					Stretch = Stretch.UniformToFill,
-					Effect = new BlurEffect
-					{
-						Radius = 10.0,
-						RenderingBias = RenderingBias.Performance
-					},
-					RenderTransform = new ScaleTransform(1.1, 1.1),
-					RenderTransformOrigin = new Point(0.5, 0.5),
-					CacheMode = new BitmapCache()
-				});
-				_backdrop.Children.Add(new Border
-				{
-					Background = new LinearGradientBrush(Color.FromArgb(150, 6, 10, 22), Color.FromArgb(180, 6, 10, 22), 90.0)
-				});
-				if (Motion.On && IsOpen)
-				{
-					_backdrop.Opacity = 0.3;
-					Motion.Fade(_backdrop, 1.0, 320.0);
-				}
-			}
-			else
-			{
-				c = Ui.AccentColor;
-				_backdrop.Children.Add(new Border
-				{
-					Background = new LinearGradientBrush(Dim(0.5), Dim(0.16), new Point(0.0, 0.0), new Point(1.0, 1.0))
-				});
-			}
+				Background = new LinearGradientBrush(Dim(0.5), Dim(0.16), new Point(0.0, 0.0), new Point(1.0, 1.0))
+			});
 		}
 		_seek.Color = Light(Ui.AccentColor);
 		_seek.Playing = now?.Playing ?? false;

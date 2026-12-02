@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -118,6 +118,7 @@ public sealed class LauncherPanel : Flyout
 	public LauncherPanel()
 		: base(606.0)
 	{
+		SmoothOpen = true;
 		Card.Padding = new Thickness(14.0, 14.0, 14.0, 10.0);
 		StackPanel stackPanel = new StackPanel();
 		Border border = new Border
@@ -1617,8 +1618,8 @@ public sealed class LauncherPanel : Flyout
 
 	private static void Reveal(FrameworkElement e)
 	{
-		Motion.To(Motion.Fx(e).Move, TranslateTransform.YProperty, 0.0, 420.0, Motion.Spring, null, 8.0);
-		Motion.To(e, UIElement.OpacityProperty, 1.0, 160.0, Motion.Out, null, 0.0);
+		Motion.To(Motion.Fx(e).Move, TranslateTransform.YProperty, 0.0, 160.0, Motion.Out, null, 4.0);
+		Motion.To(e, UIElement.OpacityProperty, 1.0, 140.0, Motion.Out, null, 0.0);
 	}
 
 	private static void Settle(FrameworkElement e)
@@ -1904,7 +1905,7 @@ public sealed class LauncherPanel : Flyout
 		Grid grid = (power ? _footerPower : _footerMain);
 		(power ? _footerMain : _footerPower).Visibility = Visibility.Collapsed;
 		grid.Visibility = Visibility.Visible;
-		Motion.To(Motion.Fx(grid).Move, TranslateTransform.XProperty, 0.0, 460.0, Motion.Spring, null, power ? 24 : (-24));
+		Motion.To(Motion.Fx(grid).Move, TranslateTransform.XProperty, 0.0, 180.0, Motion.Out, null, power ? 16 : (-16));
 		Motion.To(grid, UIElement.OpacityProperty, 1.0, 160.0, Motion.Out, null, 0.0);
 	}
 

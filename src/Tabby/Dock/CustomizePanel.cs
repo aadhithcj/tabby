@@ -659,7 +659,7 @@ public sealed class CustomizePanel : Flyout
 			_s.WinKeyOpensV = v;
 			WinKey.Set(v);
 			Save();
-		}), "Tap it alone. Win + any key works as always; Start is on Ctrl+Esc"));
+		}), "Tap it alone. Win + any key works as always; Start is on Ctrl+Win"));
 		stackPanel6.Children.Add(Line("Keep the taskbar hidden after quitting", Ui.Switch(_s.HideWindowsTaskbar, (bool v) =>
 		{
 			_s.HideWindowsTaskbar = v;
@@ -806,7 +806,7 @@ public sealed class CustomizePanel : Flyout
 	static CustomizePanel()
 	{
 		Tabs = new string[5] { "Look", "Presets", "Dock", "Widgets", "Behavior" };
-		WidgetCards = new HashSet<string> { "todo", "media", "focus", "weather", "water", "battery", "toggles", "tray", "clock", "gear" };
+		WidgetCards = new HashSet<string> { "todo", "media", "focus", "weather", "stats", "water", "battery", "toggles", "tray", "clock", "gear" };
 		Styles = new DockStyle[3]
 		{
 			new DockStyle("Clean", "Just the icons", true, "Floating", "M", Bold: false),
@@ -1269,6 +1269,11 @@ public sealed class CustomizePanel : Flyout
 			_s.Save();
 			_dock.SetTray(v);
 		}, new FrameworkElement[1] { Color("tray") });
+		Add("stats", "\ue9d9", "Performance", "CPU, RAM and network", L.ShowStats, (bool v) =>
+		{
+			E.ShowStats = v;
+			Save(rebuild: true);
+		}, new FrameworkElement[1] { Color("stats") });
 		Add("clock", "\ue121", "Clock", "Time and calendar", L.ShowClock, (bool v) =>
 		{
 			E.ShowClock = v;
@@ -1879,6 +1884,12 @@ public sealed class CustomizePanel : Flyout
 			}
 			return uniformGrid;
 		}
+		case "stats":
+		{
+			SystemStats.Snapshot snap = SystemStats.Read();
+			TextBlock icon = Ui.Icon("\ue9d9", 26.0, "Accent");
+			return Pair(icon, Lines($"CPU {snap.CpuPercent:0}%", $"RAM {snap.RamPercent:0}%", 20.0));
+		}
 		case "clock":
 		{
 			StackPanel stackPanel = new StackPanel
@@ -1886,7 +1897,7 @@ public sealed class CustomizePanel : Flyout
 				HorizontalAlignment = HorizontalAlignment.Center,
 				VerticalAlignment = VerticalAlignment.Center
 			};
-			TextBlock textBlock2 = Big(DateTime.Now.ToString("t", CultureInfo.CurrentCulture), 24.0);
+			TextBlock textBlock2 = Big(DateTime.Now.ToString("h:mm tt", CultureInfo.InvariantCulture), 22.0);
 			TextBlock textBlock3 = Small(DateTime.Now.ToString("dddd, d MMM", CultureInfo.CurrentCulture));
 			HorizontalAlignment horizontalAlignment = (textBlock3.HorizontalAlignment = HorizontalAlignment.Center);
 			textBlock2.HorizontalAlignment = horizontalAlignment;

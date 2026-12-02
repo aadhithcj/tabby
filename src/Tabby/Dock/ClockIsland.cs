@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -73,7 +73,7 @@ public sealed class ClockIsland : IslandButton, IDisposable
 	private void Update()
 	{
 		DateTime now = DateTime.Now;
-		string text = now.ToString("t", CultureInfo.CurrentCulture);
+		string text = now.ToString("h:mm tt", CultureInfo.InvariantCulture);
 		_time.Text = text;
 		_date.Text = now.ToString("ddd, d MMM", CultureInfo.CurrentCulture);
 		if (_shown.Length > 0 && text != _shown && IsLoaded)

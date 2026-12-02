@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -453,32 +453,12 @@ public sealed class WaterNudge : Window
 		Motion.To(_pop, ScaleTransform.ScaleXProperty, 1.0, 900.0, Motion.Bouncy);
 		Motion.To(_pop, ScaleTransform.ScaleYProperty, 1.0, 900.0, Motion.Bouncy);
 		Motion.To(_level, TranslateTransform.YProperty, LevelY(_s.WaterCount), 1400.0, Motion.Bouncy, null, 60.0);
-		_wiggle.Start();
 	}
 
 	private void Wiggle()
 	{
 		if (!_leaving && Motion.On)
 		{
-			DoubleAnimationUsingKeyFrames doubleAnimationUsingKeyFrames = new DoubleAnimationUsingKeyFrames();
-			(double, int)[] array = new (double, int)[5]
-			{
-				(-4.0, 90),
-				(4.0, 190),
-				(-3.0, 290),
-				(2.0, 380),
-				(0.0, 470)
-			};
-			for (int i = 0; i < array.Length; i++)
-			{
-				var (value, num) = array[i];
-				doubleAnimationUsingKeyFrames.KeyFrames.Add(new EasingDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(num))));
-			}
-			RotateTransform rotateTransform = new RotateTransform();
-			_glass.RenderTransformOrigin = new Point(0.5, 1.0);
-			_glass.RenderTransform = rotateTransform;
-			rotateTransform.BeginAnimation(RotateTransform.AngleProperty, doubleAnimationUsingKeyFrames);
-			Motion.To(_rise, TranslateTransform.YProperty, 0.0, 700.0, Motion.Bouncy, null, -8.0);
 			_line.Text = Line(_s);
 		}
 	}

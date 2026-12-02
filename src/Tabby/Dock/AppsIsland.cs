@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -659,6 +659,22 @@ public sealed class AppsIsland : Border
 				return Win32.MonitorFromWindow(windowInfo2.Handle, 2u) == here;
 			}
 			return true;
+		}
+	}
+
+	public void MinimizeAll(AppEntry entry)
+	{
+		if (entry.Windows.Count == 0)
+		{
+			return;
+		}
+		Note(entry, "double-tap minimize all");
+		foreach (WindowInfo w in entry.Windows)
+		{
+			if (Win32.IsWindow(w.Handle))
+			{
+				Win32.ShowWindowAsync(w.Handle, 6);
+			}
 		}
 	}
 

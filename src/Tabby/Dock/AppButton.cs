@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -48,6 +48,10 @@ public sealed class AppButton : Grid
 	private bool _fallback;
 
 	private bool _down;
+
+	private bool _doubleTap;
+
+	private long _lastTapAt;
 
 	private bool _active;
 
@@ -215,6 +219,8 @@ public sealed class AppButton : Grid
 		};
 		MouseLeftButtonDown += (object _, MouseButtonEventArgs e) =>
 		{
+			long now = Environment.TickCount64;
+			_doubleTap = _entry.Windows.Count > 1 && (e.ClickCount >= 2 || (_lastTapAt > 0 && now - _lastTapAt <= 450));
 			_down = true;
 			_moved = false;
 			e.Handled = true;
@@ -281,6 +287,8 @@ public sealed class AppButton : Grid
 				bool num2 = !_moved & flag;
 				EndDrag();
 				_owner.PressEnded(this);
+				_lastTapAt = 0;
+				_doubleTap = false;
 				if (num2)
 				{
 					PreviewWindow.Instance.Dismiss();
@@ -296,12 +304,25 @@ public sealed class AppButton : Grid
 				Halo(flag);
 				if (!flag)
 				{
+					_lastTapAt = 0;
+					_doubleTap = false;
 					Settle();
 				}
 				else
 				{
 					PreviewWindow.Instance.Dismiss();
-					_owner.Click(_entry);
+					if (_doubleTap && _entry.Windows.Count > 1)
+					{
+						_lastTapAt = 0;
+						_doubleTap = false;
+						_owner.MinimizeAll(_entry);
+					}
+					else
+					{
+						_lastTapAt = Environment.TickCount64;
+						_doubleTap = false;
+						_owner.Click(_entry);
+					}
 				}
 			}
 		};

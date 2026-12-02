@@ -9,7 +9,7 @@ $dotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'
 if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet' }
 
 $out = Join-Path $PSScriptRoot 'dist'
-$project = Join-Path $PSScriptRoot 'src\Tabby.Dock\Tabby.Dock.csproj'
+$project = Join-Path $PSScriptRoot 'src\Tabby.Dock.csproj'
 
 $args = @(
     'publish', $project,

@@ -125,7 +125,7 @@ public sealed class DockWindow : Window
 
 	private static HashSet<string>? _runningApps;
 
-	private static readonly string[] StepAsideOrder = new string[9] { "gear", "weather", "focus", "media", "battery", "toggles", "todo", "tray", "water" };
+	private static readonly string[] StepAsideOrder = new string[10] { "gear", "weather", "focus", "media", "stats", "battery", "toggles", "todo", "tray", "water" };
 
 	private readonly HashSet<string> _stepAside = new HashSet<string>();
 
@@ -137,9 +137,9 @@ public sealed class DockWindow : Window
 
 	private int _taskbarCreated = -1;
 
-	public static readonly string[] DefaultOrder = new string[10]
+	public static readonly string[] DefaultOrder = new string[11]
 	{
-		"media", "todo", "focus", "water", "battery", "tray", "toggles", "weather", "clock",
+		"media", "todo", "focus", "water", "stats", "battery", "tray", "toggles", "weather", "clock",
 		"gear"
 	};
 
@@ -163,6 +163,8 @@ public sealed class DockWindow : Window
 	private int _refitRound;
 
 	private readonly HashSet<nint> _fitted = new HashSet<nint>();
+
+	private ShowDesktopCorner? _corner;
 
 	private static readonly HashSet<string> NotApps = new HashSet<string> { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "TaskListThumbnailWnd" };
 
@@ -398,6 +400,9 @@ public sealed class DockWindow : Window
 		Glass.Clear(this);
 		_glassReady = true;
 		Place(force: true);
+		_corner = new ShowDesktopCorner(this);
+		_corner.Show();
+		_corner.Place(Display, _placed, _barPx);
 		if (_tracker == null)
 		{
 			_tracker = new WindowTracker();
@@ -890,6 +895,10 @@ public sealed class DockWindow : Window
 				if (l.ShowWeather && Wants("weather"))
 				{
 					byId["weather"] = Register(new WeatherIsland(settings, metrics), "weather");
+				}
+				if (l.ShowStats && Wants("stats"))
+				{
+					byId["stats"] = Register(new StatsIsland(metrics), "stats");
 				}
 				if (l.ShowClock)
 				{
@@ -1617,6 +1626,7 @@ public sealed class DockWindow : Window
 				TrayHost.SetBounds(reserved);
 			}
 		}
+		_corner?.SyncFullscreen(_steppedBack, Display, _placed, _barPx);
 		RefreshWallpaper();
 	}
 
@@ -1794,6 +1804,7 @@ public sealed class DockWindow : Window
 			{
 				Flyout.CloseFor(this);
 				PreviewWindow.Instance.Dismiss();
+				_corner?.Hide();
 				Hide();
 				return;
 			}
@@ -1809,6 +1820,7 @@ public sealed class DockWindow : Window
 			Show();
 			Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
 			Guard?.Repaint();
+			_corner?.SyncFullscreen(hidden: false, Display, _placed, _barPx);
 		}
 	}
 
@@ -2095,6 +2107,8 @@ public sealed class DockWindow : Window
 		_safety.Stop();
 		_fillCheck.Stop();
 		_wallpaperCheck.Stop();
+		_corner?.Close();
+		_corner = null;
 		_appBar.Dispose();
 	}
 
@@ -2113,6 +2127,8 @@ public sealed class DockWindow : Window
 		_safety.Stop();
 		_fillCheck.Stop();
 		_wallpaperCheck.Stop();
+		_corner?.Close();
+		_corner = null;
 		if (IsMain)
 		{
 			Win32.DeregisterShellHookWindow(_hwnd);
