@@ -121,7 +121,7 @@ public sealed class DockSettings : IDockLayout
 
 	public bool ShowWeather { get; set; }
 
-	public bool ShowStats { get; set; } = true;
+	public bool ShowStats { get; set; }
 
 	public bool StatsShowProcesses { get; set; }
 
@@ -327,6 +327,22 @@ public sealed class DockSettings : IDockLayout
 		{
 			dockSettings.StatsShowProcesses = false;
 			dockSettings.Version = 7;
+			dockSettings.Save();
+		}
+		if (dockSettings.Version < 8)
+		{
+			dockSettings.Version = 8;
+		}
+		if (dockSettings.Version < 9)
+		{
+			dockSettings.WidgetOrder.Remove("live");
+			dockSettings.ShowStats = false;
+			dockSettings.TogglesMore ??= new List<string>();
+			if (!dockSettings.Toggles.Contains("stats") && !dockSettings.TogglesMore.Contains("stats"))
+			{
+				dockSettings.TogglesMore.Insert(0, "stats");
+			}
+			dockSettings.Version = 9;
 			dockSettings.Save();
 		}
 		dockSettings.TogglesMore ??= new List<string>();
@@ -626,9 +642,9 @@ public sealed class DockSettings : IDockLayout
 		span[5] = "clipboard";
 		span[6] = "dark";
 		span[7] = "lock";
-		Version = 6;
+		Version = 9;
 		Toggles = list;
-		TogglesMore = new List<string> { "dnd", "nightlight", "vpn", "hotspot", "project", "gamemode", "snip" };
+		TogglesMore = new List<string> { "stats", "dnd", "nightlight", "vpn", "hotspot", "project", "gamemode", "snip" };
 		PowerRulesEnabled = true;
 		PowerRules = Dock.PowerRules.Defaults();
 		Pinned = new List<PinnedApp>();

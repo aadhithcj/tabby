@@ -16,7 +16,7 @@ namespace Tabby.Dock;
 
 public sealed class TogglesIsland : Border, IDisposable
 {
-	public static readonly ToggleDef[] All = new ToggleDef[20]
+	public static readonly ToggleDef[] All = new ToggleDef[21]
 	{
 		new ToggleDef("wifi", "Wi-Fi", "\ue701", "#4DA3FF", "ms-settings:network-wifi", IsAction: false),
 		new ToggleDef("ethernet", "Ethernet", "\ue839", "#38BDF8", "ms-settings:network-ethernet", IsAction: false),
@@ -24,6 +24,7 @@ public sealed class TogglesIsland : Border, IDisposable
 		new ToggleDef("volume", "Volume", "\ue767", "#3FD0C9", "ms-settings:sound", IsAction: false),
 		new ToggleDef("brightness", "Brightness", "\ue706", "#FBBF24", "ms-settings:display", IsAction: false),
 		new ToggleDef("clipboard", "Clipboard", "\ue77f", "#F59E0B", null, IsAction: false),
+		new ToggleDef("stats", "Stats", "\ue9d9", "#4ADE80", null, IsAction: true),
 		new ToggleDef("airplane", "Airplane mode", "\ue709", "#F59E0B", "ms-settings:network-airplanemode", IsAction: false),
 		new ToggleDef("vpn", "VPN", "\ue705", "#38BDF8", "ms-settings:network-vpn", IsAction: false),
 		new ToggleDef("hotspot", "Mobile hotspot", "\ue88a", "#34D399", "ms-settings:network-mobilehotspot", IsAction: false),
@@ -446,6 +447,10 @@ public sealed class TogglesIsland : Border, IDisposable
 				ClipboardHistory.Clear(keepPinned: true);
 			}));
 		}
+		if (def?.Id == "stats")
+		{
+			list.Add(new MenuEntry("\ue9d9", "Task Manager", () => SystemState.Open("taskmgr.exe")));
+		}
 		if (list.Count > 0)
 		{
 			list.Add(null!);
@@ -525,6 +530,9 @@ public sealed class TogglesIsland : Border, IDisposable
 			break;
 		case "clipboard":
 			Flyout.Toggle("clipboard", anchor, () => new ClipboardPanel());
+			break;
+		case "stats":
+			Flyout.Toggle("stats", anchor, () => new StatsPanel());
 			break;
 		case "vpn":
 			Flyout.Toggle("vpn", anchor, () => new VpnPanel());
@@ -627,6 +635,7 @@ public sealed class TogglesIsland : Border, IDisposable
 				"nightlight" => SystemState.IsNightLightOn() ? "On · click for Night light settings" : "Off · click for Night light settings",
 				"rotation" => SystemState.IsRotationLocked() ? "Locked · click for Display settings" : "Unlocked · click for Display settings",
 				"hdr" => "Open HDR & display settings",
+				"stats" => "Open performance stats",
 				_ => "Open Windows Settings",
 			};
 			item.ToolTip = Ui.Tip(item.Def.Name, hint);
@@ -656,6 +665,7 @@ public sealed class TogglesIsland : Border, IDisposable
 		SetState("snip", false, false, "\ue722", "Action", Ui.Tip("Screenshot", "Snip a part of the screen"));
 		SetState("files", false, false, "\ue8b7", "Open", Ui.Tip("File Explorer", "Open File Explorer"));
 		SetState("settings", false, false, "\ue713", "Open", Ui.Tip("Settings", "Open Windows Settings"));
+		SetState("stats", false, false, "\ue9d9", "Performance", Ui.Tip("Stats", "CPU, GPU, RAM, disk & battery", "Click to open"));
 
 		if (WantsToggle("hotspot"))
 		{
