@@ -232,6 +232,12 @@ public sealed class CustomizePanel : Flyout
 
 	private Border? _tabs;
 
+	private readonly Dictionary<string, (Border Item, TextBlock Icon, TextBlock Label)> _navItems = new Dictionary<string, (Border, TextBlock, TextBlock)>();
+
+	private TextBlock? _pageTitle;
+
+	private TextBlock? _pageSub;
+
 	private string? _screenPick;
 
 	private string? _flash;
@@ -292,7 +298,7 @@ public sealed class CustomizePanel : Flyout
 
 	private readonly StackPanel _results = new StackPanel
 	{
-		Margin = new Thickness(12.0, 0.0, 8.0, 6.0)
+		Margin = new Thickness(20.0, 12.0, 16.0, 18.0)
 	};
 
 	private readonly List<(Border Row, Border Chip, TextBlock Glyph)> _hitRows = new List<(Border, Border, TextBlock)>();
@@ -334,9 +340,9 @@ public sealed class CustomizePanel : Flyout
 	{
 		_dock = dock;
 		_s = dock.Settings;
-		Card.Padding = new Thickness(18.0, 16.0, 10.0, 12.0);
+		Card.Padding = new Thickness(0.0);
 		FitHeight();
-		_scroll.Margin = new Thickness(-12.0, 0.0, 0.0, 0.0);
+		Ui.SmoothScroll(_scroll);
 		_scroll.Content = _page;
 		HookSearchKeys();
 		Build();
@@ -350,46 +356,142 @@ public sealed class CustomizePanel : Flyout
 		_styleCards.Clear();
 		_pages.Clear();
 		_unfold.Clear();
+		_navItems.Clear();
 		_page.Content = null;
 		(_scroll.Parent as Panel)?.Children.Remove(_scroll);
-		Card.Width = Math.Round(456.0 * Math.Max(1.0, Ui.PanelText));
-		StackPanel stackPanel = new StackPanel();
-		TextBlock title = Ui.Label("Customize", 19.0, "Text", bold: true, display: true);
-		Border border = null;
+		double maxW = Math.Max(560.0, (double)_dock.Display.Work.Width / Math.Max(0.5, _dock.Display.Scale) - 48.0);
+		Card.Width = Math.Min(Math.Round(716.0 * Math.Max(1.0, Ui.PanelText)), maxW);
+
+		Grid shell = new Grid();
+		shell.ColumnDefinitions.Add(new ColumnDefinition
+		{
+			Width = new GridLength(198.0)
+		});
+		shell.ColumnDefinitions.Add(new ColumnDefinition());
+
+		// Left navigation rail
+		Border sidebar = new Border
+		{
+			CornerRadius = new CornerRadius(19.0, 0.0, 0.0, 19.0),
+			BorderThickness = new Thickness(0.0, 0.0, 1.0, 0.0),
+			Padding = new Thickness(12.0, 16.0, 12.0, 12.0)
+		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "Divider");
+
+		Grid railGrid = new Grid();
+		railGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+		railGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
+		railGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+		StackPanel railTop = new StackPanel();
+		StackPanel brandRow = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center,
+			Margin = new Thickness(4.0, 0.0, 4.0, 12.0)
+		};
+		Logo brandLogo = new Logo(20.0);
+		brandLogo.Margin = new Thickness(0.0, 0.0, 9.0, 0.0);
+		brandRow.Children.Add(brandLogo);
+		StackPanel brandText = new StackPanel
+		{
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		brandText.Children.Add(Ui.Label("Tabby", 14.5, "Text", bold: true, display: true));
+		string ver = Updater.Short(Updater.DockVersion);
+		brandText.Children.Add(Ui.Label(string.IsNullOrWhiteSpace(ver) ? "Settings" : ("Settings · v" + ver), 11.0, "TextFaint"));
+		brandRow.Children.Add(brandText);
+		railTop.Children.Add(brandRow);
+
 		if (Updater.Ready)
 		{
-			border = Pill(UpdateLabel(), Updater.Install, small: true);
-			border.Res(Border.BackgroundProperty, "Accent");
-			if (border.Child is TextBlock textBlock)
+			Border upd = Pill(UpdateLabel(), Updater.Install, small: true);
+			upd.Res(Border.BackgroundProperty, "Accent");
+			upd.HorizontalAlignment = HorizontalAlignment.Stretch;
+			upd.Margin = new Thickness(0.0, 0.0, 0.0, 10.0);
+			if (upd.Child is TextBlock tbUpd)
 			{
-				textBlock.Foreground = Brushes.Black;
-				textBlock.FontWeight = FontWeights.SemiBold;
+				tbUpd.Foreground = Brushes.Black;
+				tbUpd.FontWeight = FontWeights.SemiBold;
 			}
-			border.VerticalAlignment = VerticalAlignment.Center;
-			border.Margin = new Thickness(0.0, 0.0, 8.0, 0.0);
-			border.ToolTip = Ui.Tip("Update", UpdateWhat());
+			upd.ToolTip = Ui.Tip("Update", UpdateWhat());
+			railTop.Children.Add(upd);
 		}
-		Grid element = Header(title, border);
-		stackPanel.Children.Add(element);
-		Border border2 = (_tabs = Ui.Segmented(Tabs, _tab, (string t) =>
+
+		Border searchBar = FindBar();
+		(searchBar.Parent as Panel)?.Children.Remove(searchBar);
+		railTop.Children.Add(searchBar);
+		railGrid.Children.Add(railTop);
+
+		StackPanel navStack = new StackPanel
 		{
-			if (_searching)
-			{
-				EndSearch(animate: true, t);
-			}
-			else
-			{
-				ShowTab(t);
-			}
-		}));
-		border2.Margin = new Thickness(0.0, 0.0, 8.0, 4.0);
-		stackPanel.Children.Add(border2);
-		Border border3 = PresetBanner();
-		if (border3 != null)
+			Margin = new Thickness(0.0, 6.0, 0.0, 8.0)
+		};
+		string[] tabs = Tabs;
+		foreach (string tId in tabs)
 		{
-			stackPanel.Children.Add(border3);
+			navStack.Children.Add(NavButton(tId));
 		}
-		stackPanel.Children.Add(_scroll);
+		Grid.SetRow(navStack, 1);
+		railGrid.Children.Add(navStack);
+
+		StackPanel railFoot = new StackPanel();
+		Border footDiv = Ui.Divider();
+		footDiv.Margin = new Thickness(2.0, 4.0, 2.0, 8.0);
+		railFoot.Children.Add(footDiv);
+		Grid footRow = new Grid();
+		footRow.ColumnDefinitions.Add(new ColumnDefinition());
+		footRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		Border reloadBtn = RailAction("\ue72c", "Reload", () =>
+		{
+			Dismiss(instant: true);
+			App.Reload();
+		}, "Reload the dock");
+		reloadBtn.HorizontalAlignment = HorizontalAlignment.Left;
+		footRow.Children.Add(reloadBtn);
+		Border quitBtn = RailAction("\ue7e8", "Quit", App.Quit, "Close Tabby Taskbar", danger: true);
+		Grid.SetColumn(quitBtn, 1);
+		footRow.Children.Add(quitBtn);
+		railFoot.Children.Add(footRow);
+		Grid.SetRow(railFoot, 2);
+		railGrid.Children.Add(railFoot);
+
+		sidebar.Child = railGrid;
+		shell.Children.Add(sidebar);
+
+		// Right workspace pane
+		Grid workspace = new Grid();
+		workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+		workspace.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
+
+		StackPanel headWrap = new StackPanel();
+		StackPanel titleStack = new StackPanel
+		{
+			Margin = new Thickness(22.0, 18.0, 20.0, 12.0)
+		};
+		_pageTitle = Ui.Label("", 19.0, "Text", bold: true, display: true);
+		_pageSub = Ui.Label("", 12.0, "TextFaint");
+		_pageSub.Margin = new Thickness(0.0, 2.0, 0.0, 0.0);
+		_pageSub.TextTrimming = TextTrimming.CharacterEllipsis;
+		titleStack.Children.Add(_pageTitle);
+		titleStack.Children.Add(_pageSub);
+		headWrap.Children.Add(titleStack);
+
+		Border banner = PresetBanner();
+		if (banner != null)
+		{
+			banner.Margin = new Thickness(22.0, 0.0, 18.0, 10.0);
+			headWrap.Children.Add(banner);
+		}
+		Border headDiv = Ui.Divider();
+		headDiv.Margin = new Thickness(22.0, 0.0, 18.0, 0.0);
+		headWrap.Children.Add(headDiv);
+		workspace.Children.Add(headWrap);
+
+		Grid.SetRow(_scroll, 1);
+		workspace.Children.Add(_scroll);
+		Grid.SetColumn(workspace, 1);
+		shell.Children.Add(workspace);
+
 		string[] sizes = new string[3] { "Small", "Medium", "Large" };
 		Action action = () =>
 		{
@@ -430,12 +532,13 @@ public sealed class CustomizePanel : Flyout
 		Border item4 = tuple2.View;
 		Action item5 = tuple2.Refresh;
 		barRefresh = item5;
-		StackPanel stackPanel2 = Page("Look");
-		stackPanel2.Children.Add(Ui.Section("THEMES"));
+
+		StackPanel lookPage = Page("Look");
+		lookPage.Children.Add(Ui.Section("THEMES"));
 		UniformGrid uniformGrid = new UniformGrid
 		{
 			Columns = 3,
-			Margin = new Thickness(-3.0, 0.0, -3.0, 0.0)
+			Margin = new Thickness(-3.0, 0.0, -3.0, 4.0)
 		};
 		uniformGrid.Children.Add(LookCard(null));
 		Look[] list = Looks.List;
@@ -443,30 +546,33 @@ public sealed class CustomizePanel : Flyout
 		{
 			uniformGrid.Children.Add(Spotted(LookCard(look), look.Name, "A theme", "theme"));
 		}
-		stackPanel2.Children.Add(uniformGrid);
+		lookPage.Children.Add(uniformGrid);
 		PaintLooks();
-		stackPanel2.Children.Add(Line("Island style", Ui.Segmented(new string[2] { "Glass", "Minimal" }, L.Minimal ? "Minimal" : "Glass", (string v) =>
+		lookPage.Children.Add(GroupCard(
+			Line("Island style", Ui.Segmented(new string[2] { "Glass", "Minimal" }, L.Minimal ? "Minimal" : "Glass", (string v) =>
+			{
+				E.Minimal = v == "Minimal";
+				Save(rebuild: true);
+				StaySoon();
+			}), "Minimal hides island cards and separates groups with thin lines")));
+
+		lookPage.Children.Add(Ui.Section("ACCENT & GLASS"));
+		WrapPanel accentWrap = new WrapPanel
 		{
-			E.Minimal = v == "Minimal";
-			Save(rebuild: true);
-			StaySoon();
-		}), "Minimal: just the icons, thin lines between"));
-		stackPanel2.Children.Add(Ui.Section("ACCENT"));
-		WrapPanel wrapPanel = new WrapPanel
-		{
-			Margin = new Thickness(2.0, 0.0, 0.0, 0.0)
+			Margin = new Thickness(0.0, 6.0, 0.0, 6.0)
 		};
 		string[] accents = ThemeManager.Accents;
 		foreach (string hex in accents)
 		{
-			wrapPanel.Children.Add(AccentDot(hex));
+			accentWrap.Children.Add(AccentDot(hex));
 		}
-		stackPanel2.Children.Add(wrapPanel);
-		stackPanel2.Children.Add(Ui.Section("GLASS"));
+		lookPage.Children.Add(GroupCard(
+			Line("Accent color", accentWrap, "Highlights active toggles and selections", stacked: true)));
+
 		UniformGrid uniformGrid2 = new UniformGrid
 		{
 			Columns = 3,
-			Margin = new Thickness(-3.0, 0.0, -3.0, 0.0)
+			Margin = new Thickness(-3.0, 8.0, -3.0, 0.0)
 		};
 		ThemePreset[] presets = ThemeManager.Presets;
 		foreach (ThemePreset themePreset in presets)
@@ -474,77 +580,85 @@ public sealed class CustomizePanel : Flyout
 			uniformGrid2.Children.Add(Spotted(ThemeCard(themePreset), themePreset.Name, "Glass color"));
 		}
 		uniformGrid2.Children.Add(ThemeCard(ThemeManager.Custom(_s.CustomColor)));
-		stackPanel2.Children.Add(uniformGrid2);
-		stackPanel2.Children.Add(_customPicker = CustomPicker());
-		stackPanel2.Children.Add(_textSection = Ui.Section("TEXT"));
-		stackPanel2.Children.Add(Line("Panel text", Ui.Segmented(new string[4] { "Small", "Default", "Large", "Larger" }, PanelTextName(_s.PanelText), (string v) =>
-		{
-			DockSettings s = _s;
-			s.PanelText = v switch
+		lookPage.Children.Add(uniformGrid2);
+		lookPage.Children.Add(_customPicker = CustomPicker());
+
+		lookPage.Children.Add(_textSection = Ui.Section("TYPOGRAPHY"));
+		lookPage.Children.Add(GroupCard(
+			Line("Panel text", Ui.Segmented(new string[4] { "Small", "Default", "Large", "Larger" }, PanelTextName(_s.PanelText), (string v) =>
 			{
-				"Small" => 0.92, 
-				"Large" => 1.1, 
-				"Larger" => 1.2, 
-				_ => 1.0, 
-			};
-			Save();
-			Flyout.ForgetAllBut(this);
-			Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Rescale));
-		}), "Customize, to-do, tray and every popup"));
-		stackPanel2.Children.Add(Line("Dock text", item2, "Clock, battery, water and to-do on the dock"));
-		stackPanel2.Children.Add(Line("Bold dock text", Ui.Switch(_s.BoldText, (bool v) =>
-		{
-			_s.BoldText = v;
-			Save(rebuild: true);
-		}), "Clock, battery, water and to-do on the dock"));
-		stackPanel2.Children.Add(Line("Bold panel text", Ui.Switch(_s.PanelBold, (bool v) =>
-		{
-			_s.PanelBold = v;
-			Save();
-			Flyout.ForgetAllBut(this);
-			Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Rescale));
-		}), "Customize, to-do, tray and every popup"));
-		stackPanel2.Children.Add(Line("Icon weight", Ui.Segmented(new string[5] { "Thin", "Regular", "Medium", "Bold", "Heavy" }, _s.IconWeight, (string v) =>
-		{
-			_s.IconWeight = v;
-			Flyout.ForgetAllBut(this);
-			Save(rebuild: true);
-		}), "Icons and rings", inline: false, stacked: true));
-		StackPanel stackPanel3 = More(stackPanel2, "Look");
-		stackPanel3.Children.Add(Line("Blur behind the dock", Ui.Switch(_s.Blur, (bool v) =>
-		{
-			_s.Blur = v;
-			Edited();
-			Save(rebuild: true);
-		})));
-		Slider slider = (_tint = Ui.Slider(0.0, 1.0, _s.Tint, (double v) =>
+				DockSettings s = _s;
+				s.PanelText = v switch
+				{
+					"Small" => 0.92,
+					"Large" => 1.1,
+					"Larger" => 1.2,
+					_ => 1.0,
+				};
+				Save();
+				Flyout.ForgetAllBut(this);
+				Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Rescale));
+			}), "Customize, to-do, tray and flyouts"),
+			Line("Dock text", item2, "Clock, water and to-do labels"),
+			Line("Bold dock text", Ui.Switch(_s.BoldText, (bool v) =>
+			{
+				_s.BoldText = v;
+				Save(rebuild: true);
+			}), "Stronger weight on dock labels"),
+			Line("Bold panel text", Ui.Switch(_s.PanelBold, (bool v) =>
+			{
+				_s.PanelBold = v;
+				Save();
+				Flyout.ForgetAllBut(this);
+				Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Rescale));
+			}), "Stronger weight inside panels"),
+			Line("Icon weight", Ui.Segmented(new string[5] { "Thin", "Regular", "Medium", "Bold", "Heavy" }, _s.IconWeight, (string v) =>
+			{
+				_s.IconWeight = v;
+				Flyout.ForgetAllBut(this);
+				Save(rebuild: true);
+			}), "Stroke thickness for icons and rings", stacked: true)));
+
+		StackPanel lookMore = More(lookPage, "Look");
+		Slider tintSlider = (_tint = Ui.Slider(0.0, 1.0, _s.Tint, (double v) =>
 		{
 			_s.Tint = v;
 			Edited();
 			Save();
 		}));
-		slider.Width = 170.0;
-		stackPanel3.Children.Add(Line("Tint strength", slider, "How much of the glass color shows"));
-		stackPanel3.Children.Add(Line("Colorful toggles", Ui.Switch(_s.ColorfulToggles, (bool v) =>
-		{
-			_s.ColorfulToggles = v;
-			Edited();
-			Save();
-		}), "Each toggle keeps its own color instead of the accent"));
-		stackPanel3.Children.Add(Needs(!L.Minimal, "Island colors show in the Glass style", "Use Glass", action, Line("Tabby button color", TintPicker("logo")), Line("Apps color", TintPicker("apps"))));
-		stackPanel3.Children.Add(Line("Hover light", Ui.Segmented(new string[2] { "Sheen", "Spotlight" }, (_s.HoverLight == "Spotlight") ? "Spotlight" : "Sheen", (string v) =>
-		{
-			_s.HoverLight = v;
-			Ui.HoverLight = v;
-			_s.Save();
-		}), "Sheen: a calm glow. Spotlight: light follows the cursor"));
+		tintSlider.Width = 170.0;
+		lookMore.Children.Add(GroupCard(
+			Line("Blur behind the dock", Ui.Switch(_s.Blur, (bool v) =>
+			{
+				_s.Blur = v;
+				Edited();
+				Save(rebuild: true);
+			}), "Translucent frosted glass surface"),
+			Line("Tint strength", tintSlider, "How strongly the theme tint shows through"),
+			Line("Colorful toggles", Ui.Switch(_s.ColorfulToggles, (bool v) =>
+			{
+				_s.ColorfulToggles = v;
+				Edited();
+				Save();
+			}), "Give each quick toggle its own color"),
+			Needs(!L.Minimal, "Island colors show in the Glass style", "Use Glass", action,
+				Line("Tabby button color", TintPicker("logo")),
+				Line("Apps color", TintPicker("apps"))),
+			Line("Hover light", Ui.Segmented(new string[2] { "Sheen", "Spotlight" }, (_s.HoverLight == "Spotlight") ? "Spotlight" : "Sheen", (string v) =>
+			{
+				_s.HoverLight = v;
+				Ui.HoverLight = v;
+				_s.Save();
+			}), "Sheen glow or cursor-tracking spotlight")));
 		PaintSelection();
+
 		BuildPresetsTab(Page("Presets"));
-		StackPanel stackPanel4 = Page("Dock");
-		BuildStyles(stackPanel4);
+
+		StackPanel dockPage = Page("Dock");
+		BuildStyles(dockPage);
 		bool floating = L.Layout == "Floating";
-		stackPanel4.Children.Add(Ui.Section("SHAPE"));
-		stackPanel4.Children.Add(Pictures(new _003C_003Ez__ReadOnlyArray<(string, string, string, Func<FrameworkElement>)>(new (string, string, string, Func<FrameworkElement>)[2]
+		dockPage.Children.Add(Ui.Section("SHAPE"));
+		dockPage.Children.Add(Pictures(new _003C_003Ez__ReadOnlyArray<(string, string, string, Func<FrameworkElement>)>(new (string, string, string, Func<FrameworkElement>)[2]
 		{
 			("Floating", "Floating", "A pill in the middle, air around it", () => DockArt(full: false)),
 			("Full", "Full width", "A bar along the bottom edge", () => DockArt(full: true, 12.5, 5.5, L.AppAlign, BarShare))
@@ -556,9 +670,9 @@ public sealed class CustomizePanel : Flyout
 		}));
 		if (!floating)
 		{
-			stackPanel4.Children.Add(WidthLine());
-			stackPanel4.Children.Add(Ui.Section("APPS ON THE BAR"));
-			UIElementCollection children = stackPanel4.Children;
+			dockPage.Children.Add(GroupCard(WidthLine()));
+			dockPage.Children.Add(Ui.Section("APPS ON THE BAR"));
+			UIElementCollection children = dockPage.Children;
 			IReadOnlyList<(string, string, string, Func<FrameworkElement>)> options = new _003C_003Ez__ReadOnlyArray<(string, string, string, Func<FrameworkElement>)>(new (string, string, string, Func<FrameworkElement>)[3]
 			{
 				("Left", "Spread", "Apps left, widgets right", () => DockArt(full: true, 12.5, 5.5, "Left", BarShare)),
@@ -566,15 +680,7 @@ public sealed class CustomizePanel : Flyout
 				("Grouped", "Together", "Everything in the middle", () => DockArt(full: true, 12.5, 5.5, "Grouped", BarShare))
 			});
 			string appAlign = L.AppAlign;
-			string current;
-			if (appAlign == "Center")
-			{
-				current = "Center";
-			}
-			else
-			{
-				current = ((!(appAlign == "Grouped")) ? "Left" : "Grouped");
-			}
+			string current = (appAlign == "Center") ? "Center" : ((!(appAlign == "Grouped")) ? "Left" : "Grouped");
 			children.Add(Pictures(options, current, (string v) =>
 			{
 				E.AppAlign = v;
@@ -582,8 +688,8 @@ public sealed class CustomizePanel : Flyout
 				StaySoon();
 			}));
 		}
-		stackPanel4.Children.Add(Ui.Section("DOCK SIZE"));
-		stackPanel4.Children.Add(Pictures(new _003C_003Ez__ReadOnlyArray<(string, string, string, Func<FrameworkElement>)>(new (string, string, string, Func<FrameworkElement>)[3]
+		dockPage.Children.Add(Ui.Section("DOCK SIZE"));
+		dockPage.Children.Add(Pictures(new _003C_003Ez__ReadOnlyArray<(string, string, string, Func<FrameworkElement>)>(new (string, string, string, Func<FrameworkElement>)[3]
 		{
 			("S", "Small", null, () => DockArt(!floating, 10.0, 4.5, L.AppAlign, BarShare)),
 			("M", "Medium", null, () => DockArt(!floating, 12.5, 5.5, L.AppAlign, BarShare)),
@@ -600,8 +706,8 @@ public sealed class CustomizePanel : Flyout
 			barRefresh();
 			StaySoon();
 		}));
-		stackPanel4.Children.Add(Ui.Section("ICON SIZE"));
-		stackPanel4.Children.Add(Pictures(new _003C_003Ez__ReadOnlyArray<(string, string, string, Func<FrameworkElement>)>(new (string, string, string, Func<FrameworkElement>)[3]
+		dockPage.Children.Add(Ui.Section("ICON SIZE"));
+		dockPage.Children.Add(Pictures(new _003C_003Ez__ReadOnlyArray<(string, string, string, Func<FrameworkElement>)>(new (string, string, string, Func<FrameworkElement>)[3]
 		{
 			("S", "Small", null, () => DockArt(!floating, 13.5, 4.0, L.AppAlign, BarShare)),
 			("M", "Medium", null, () => DockArt(!floating, 13.5, 5.5, L.AppAlign, BarShare)),
@@ -617,120 +723,128 @@ public sealed class CustomizePanel : Flyout
 		bool flag = !_dock.IsMain || Enumerable.Count(Win32.Displays(), (Win32.Display d) => !d.Primary) > 0;
 		if (flag)
 		{
-			BuildScreens(stackPanel4);
+			BuildScreens(dockPage);
 		}
-		StackPanel stackPanel5 = More(stackPanel4, "Dock");
+		StackPanel dockMore = More(dockPage, "Dock");
 		Border item6 = Stepper(() => Math.Clamp(L.FloatGap, 0.0, 40.0), 0.0, 40.0, (double v) =>
 		{
 			E.FloatGap = v;
 			Save(rebuild: true);
 		}).View;
-		stackPanel5.Children.Add(Needs(floating, "Only for the floating dock", "Use Floating", () =>
-		{
-			E.Layout = "Floating";
-			Save(rebuild: true);
-		}, Line("Floating gap", item6, "Space under the floating dock, in pixels")));
-		if (floating)
-		{
-			stackPanel5.Children.Add(Needs(false, "Only for the full-width dock", "Use Full width", () =>
+		dockMore.Children.Add(GroupCard(
+			Needs(floating, "Only for the floating dock", "Use Floating", () =>
 			{
-				E.Layout = "Full";
+				E.Layout = "Floating";
 				Save(rebuild: true);
-			}, WidthLine()));
-		}
-		stackPanel5.Children.Add(Line("Dock height", item4, "The glass, in pixels"));
-		stackPanel5.Children.Add(Line("Island height", item3, "Each group on the dock, in pixels"));
-		stackPanel5.Children.Add(Line("Exact icon size", item, "In pixels — type a number or scroll"));
+			}, Line("Floating gap", item6, "Space under the floating dock, in pixels")),
+			floating
+				? Needs(false, "Only for the full-width dock", "Use Full width", () =>
+				{
+					E.Layout = "Full";
+					Save(rebuild: true);
+				}, WidthLine())
+				: null,
+			Line("Dock height", item4, "The glass bar height in pixels"),
+			Line("Island height", item3, "Each group on the dock, in pixels"),
+			Line("Exact icon size", item, "In pixels — type a number or scroll")));
 		if (!flag)
 		{
-			BuildScreens(stackPanel5);
+			BuildScreens(dockMore);
 		}
+
 		BuildWidgets(Page("Widgets"), sizes, Name, action);
 		BuildAutomation(Page("Automation"));
-		StackPanel stackPanel6 = Page("Behavior");
-		stackPanel6.Children.Add(Ui.Section("WINDOWS"));
-		stackPanel6.Children.Add(Line("Start with Windows", Ui.Switch(_s.StartWithWindows, (bool v) =>
-		{
-			_s.StartWithWindows = v;
-			SystemState.SetStartWithWindows(v);
-			Save();
-		})));
-		stackPanel6.Children.Add(Line("Windows key opens Tabby search", Ui.Switch(_s.WinKeyOpensV, (bool v) =>
-		{
-			_s.WinKeyOpensV = v;
-			WinKey.Set(v);
-			Save();
-		}), "Tap it alone. Win + any key works as always; Start is on Ctrl+Win"));
-		stackPanel6.Children.Add(Line("Keep the taskbar hidden after quitting", Ui.Switch(_s.HideWindowsTaskbar, (bool v) =>
-		{
-			_s.HideWindowsTaskbar = v;
-			Save();
-		}), "While Tabby Taskbar runs, the Windows taskbar never shows. Off: it comes back as it was when you quit"));
-		stackPanel6.Children.Add(Line("Animations", Ui.Switch(_s.Animations, (bool v) =>
-		{
-			_s.Animations = v;
-			Save(rebuild: true);
-		})));
-		stackPanel6.Children.Add(Spotted(Ui.Row("\ue946", "Show the welcome again", () =>
-		{
-			Dismiss(instant: true);
-			Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(_dock.OpenWelcome));
-		}, "Three quick choices: a style, your widgets, how it starts"), "Show the welcome again", "A style, your widgets, how it starts", "welcome intro setup first run", "row"));
-		stackPanel6.Children.Add(Spotted(Ui.Row("\ue7be", "Take the quick tour", () =>
-		{
-			Dismiss(instant: true);
-			Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+
+		StackPanel behaviorPage = Page("Behavior");
+		behaviorPage.Children.Add(Ui.Section("STARTUP & TASKBAR"));
+		behaviorPage.Children.Add(GroupCard(
+			Line("Start with Windows", Ui.Switch(_s.StartWithWindows, (bool v) =>
 			{
-				Tour.Start(_dock);
-			}));
-		}, "Four short steps on the dock itself"), "Take the quick tour", "Four short steps on the dock itself", "tour guide help how to learn tutorial tips", "row"));
-		stackPanel6.Children.Add(Ui.Section("SEARCH"));
-		stackPanel6.Children.Add(Line("Find files and folders", Ui.Switch(_s.SearchFiles, (bool v) =>
-		{
-			_s.SearchFiles = v;
-			Save();
-		}), "Tabby's search asks the Windows search index as you type. Nothing leaves your PC"));
-		stackPanel6.Children.Add(Line("Everywhere Windows indexes", Ui.Switch(_s.SearchEverywhere, (bool v) =>
-		{
-			_s.SearchEverywhere = v;
-			Save();
-		}), "Off: only your own folders (Desktop, Documents, Downloads, Pictures, OneDrive…)"));
-		StackPanel stackPanel7 = More(stackPanel6, "Behavior");
-		stackPanel7.Children.Add(Line("Draw panels on the graphics card", Ui.Switch(_s.GpuPanels, (bool v) =>
-		{
-			_s.GpuPanels = (Flyout.Gpu = v);
-			Save();
-			Flyout.ForgetAllBut(this);
-		}), "Smoother menus and panels, most of all big ones. Turn off only if a panel ever looks wrong"));
-		stackPanel7.Children.Add(Spotted(Ui.Row("\ue8c8", "Copy screen report", () =>
-		{
-			try
+				_s.StartWithWindows = v;
+				SystemState.SetStartWithWindows(v);
+				Save();
+			}), "Launch Tabby automatically as soon as you sign in"),
+			Line("Windows key opens Tabby search", Ui.Switch(_s.WinKeyOpensV, (bool v) =>
 			{
-				Clipboard.SetText(ScreensLog.Report());
-			}
-			catch (Exception ex)
+				_s.WinKeyOpensV = v;
+				WinKey.Set(v);
+				Save();
+			}), "Tap Windows alone for search; Start remains on Ctrl+Win"),
+			Line("Keep the taskbar hidden after quitting", Ui.Switch(_s.HideWindowsTaskbar, (bool v) =>
 			{
-				App.Log(ex);
-			}
-		}, "Screens, scales and dock positions, to paste into a bug report"), "Copy screen report", "Screens, scales and dock positions, for a bug report", null, "row"));
-		BuildUpdates(stackPanel6);
-		Border border4 = Ui.Divider();
-		border4.Margin = new Thickness(0.0, 14.0, 0.0, 6.0);
-		stackPanel6.Children.Add(border4);
-		stackPanel6.Children.Add(Spotted(Ui.Row("\ue72c", "Reload dock", () =>
-		{
-			Dismiss(instant: true);
-			App.Reload();
-		}, "Starts the dock fresh if something looks off"), "Reload dock", "Starts the dock fresh if something looks off", "restart refresh reset", "row"));
-		stackPanel6.Children.Add(Spotted(Ui.Row("\ue7e8", "Quit Tabby Taskbar", App.Quit, null, null, "Danger"), "Quit Tabby Taskbar", "Closes Tabby until you start it again", "exit close", "row"));
-		Card.Child = stackPanel;
+				_s.HideWindowsTaskbar = v;
+				Save();
+			}), "Off: the native Windows taskbar returns when you quit"),
+			Line("Animations", Ui.Switch(_s.Animations, (bool v) =>
+			{
+				_s.Animations = v;
+				Save(rebuild: true);
+			}), "Smooth open/close motion across the dock and flyouts")));
+
+		behaviorPage.Children.Add(GroupCard(
+			Spotted(Ui.Row("\ue946", "Show the welcome again", () =>
+			{
+				Dismiss(instant: true);
+				Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(_dock.OpenWelcome));
+			}, "Style, widgets and startup choices"), "Show the welcome again", "A style, your widgets, how it starts", "welcome intro setup first run", "row"),
+			Spotted(Ui.Row("\ue7be", "Take the quick tour", () =>
+			{
+				Dismiss(instant: true);
+				Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+				{
+					Tour.Start(_dock);
+				}));
+			}, "Four short steps on the dock"), "Take the quick tour", "Four short steps on the dock itself", "tour guide help how to learn tutorial tips", "row")));
+
+		behaviorPage.Children.Add(Ui.Section("SEARCH"));
+		behaviorPage.Children.Add(GroupCard(
+			Line("Find files and folders", Ui.Switch(_s.SearchFiles, (bool v) =>
+			{
+				_s.SearchFiles = v;
+				Save();
+			}), "Queries the local Windows search index as you type"),
+			Line("Everywhere Windows indexes", Ui.Switch(_s.SearchEverywhere, (bool v) =>
+			{
+				_s.SearchEverywhere = v;
+				Save();
+			}), "Off: only Desktop, Documents, Downloads, Pictures and OneDrive")));
+
+		StackPanel behaviorMore = More(behaviorPage, "Behavior");
+		behaviorMore.Children.Add(GroupCard(
+			Line("Draw panels on the graphics card", Ui.Switch(_s.GpuPanels, (bool v) =>
+			{
+				_s.GpuPanels = (Flyout.Gpu = v);
+				Save();
+				Flyout.ForgetAllBut(this);
+			}), "Hardware-accelerated menus and large panels"),
+			Spotted(Ui.Row("\ue8c8", "Copy screen report", () =>
+			{
+				try
+				{
+					Clipboard.SetText(ScreensLog.Report());
+				}
+				catch (Exception ex)
+				{
+					App.Log(ex);
+				}
+			}, "Screens, scales and dock positions for diagnostics"), "Copy screen report", "Screens, scales and dock positions, for a bug report", null, "row")));
+
+		BuildUpdates(behaviorPage);
+
+		behaviorPage.Children.Add(Ui.Section("SESSION"));
+		behaviorPage.Children.Add(GroupCard(
+			Spotted(Ui.Row("\ue72c", "Reload dock", () =>
+			{
+				Dismiss(instant: true);
+				App.Reload();
+			}, "Restart the dock cleanly"), "Reload dock", "Starts the dock fresh if something looks off", "restart refresh reset", "row"),
+			Spotted(Ui.Row("\ue7e8", "Quit Tabby Taskbar", App.Quit, "Closes Tabby until opened again", null, "Danger"), "Quit Tabby Taskbar", "Closes Tabby until you start it again", "exit close", "row")));
+
+		Card.Child = shell;
 		if (_searching)
 		{
-			if (_tabs != null)
-			{
-				Ui.Select(_tabs, "");
-				_tabs.Opacity = 0.5;
-			}
+			PaintNav("");
+			UpdatePageHeader("Search settings", "Matches across every category");
 			ShowResults();
 			Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
 			{
@@ -762,6 +876,166 @@ public sealed class CustomizePanel : Flyout
 			}
 			return "Medium";
 		}
+	}
+
+	private Border NavButton(string tabId)
+	{
+		string title = TabDisplayTitle(tabId);
+		TextBlock icon = Ui.Icon(TabGlyph(tabId), 13.5, "TextDim");
+		icon.VerticalAlignment = VerticalAlignment.Center;
+		icon.Margin = new Thickness(0.0, 0.0, 10.0, 0.0);
+		TextBlock label = Ui.Label(title, 12.5, "TextDim");
+		label.VerticalAlignment = VerticalAlignment.Center;
+		label.TextTrimming = TextTrimming.CharacterEllipsis;
+		StackPanel row = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		row.Children.Add(icon);
+		row.Children.Add(label);
+		Border item = new Border
+		{
+			Height = 36.0,
+			CornerRadius = new CornerRadius(10.0),
+			Padding = new Thickness(10.0, 0.0, 10.0, 0.0),
+			Margin = new Thickness(0.0, 1.5, 0.0, 1.5),
+			BorderThickness = new Thickness(1.0),
+			BorderBrush = Brushes.Transparent,
+			Background = Brushes.Transparent,
+			Child = row
+		};
+		item.Press(() =>
+		{
+			if (_searching)
+			{
+				EndSearch(animate: true, tabId);
+			}
+			else
+			{
+				ShowTab(tabId);
+			}
+		}, 1.0, 0.98, item);
+		_navItems[tabId] = (item, icon, label);
+		return item;
+	}
+
+	private void PaintNav(string? activeTab)
+	{
+		foreach (KeyValuePair<string, (Border Item, TextBlock Icon, TextBlock Label)> kv in _navItems)
+		{
+			bool on = string.Equals(kv.Key, activeTab, StringComparison.Ordinal);
+			(Border item, TextBlock icon, TextBlock label) = kv.Value;
+			if (on)
+			{
+				item.Res(Border.BackgroundProperty, "AccentSoft").Res(Border.BorderBrushProperty, "Accent");
+				icon.Res(TextBlock.ForegroundProperty, "AccentText");
+				label.Res(TextBlock.ForegroundProperty, "Text");
+				label.FontWeight = Ui.PanelStrong;
+			}
+			else
+			{
+				item.Background = Brushes.Transparent;
+				item.BorderBrush = Brushes.Transparent;
+				icon.Res(TextBlock.ForegroundProperty, "TextDim");
+				label.Res(TextBlock.ForegroundProperty, "TextDim");
+				label.FontWeight = Ui.PanelRegular;
+			}
+		}
+	}
+
+	private static Border RailAction(string glyph, string text, Action click, string tip, bool danger = false)
+	{
+		TextBlock icon = Ui.Icon(glyph, 12.0, danger ? "Danger" : "TextDim");
+		icon.VerticalAlignment = VerticalAlignment.Center;
+		icon.Margin = new Thickness(0.0, 0.0, 6.0, 0.0);
+		TextBlock label = Ui.Label(text, 11.5, danger ? "Danger" : "TextDim", bold: true);
+		label.VerticalAlignment = VerticalAlignment.Center;
+		StackPanel row = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		row.Children.Add(icon);
+		row.Children.Add(label);
+		Border btn = new Border
+		{
+			Height = 30.0,
+			CornerRadius = new CornerRadius(8.0),
+			Padding = new Thickness(8.0, 0.0, 8.0, 0.0),
+			Child = row,
+			ToolTip = Ui.Tip(text, tip)
+		};
+		return btn.Press(click, 1.03, 0.95, btn);
+	}
+
+	private static string TabDisplayTitle(string tab)
+	{
+		return tab switch
+		{
+			"Look" => "Appearance",
+			"Dock" => "Dock Layout",
+			"Widgets" => "Widgets",
+			"Automation" => "Automation",
+			"Presets" => "Presets",
+			"Behavior" => "System",
+			_ => tab,
+		};
+	}
+
+	private static (string Title, string Sub) PageMeta(string tab)
+	{
+		return tab switch
+		{
+			"Look" => ("Appearance", "Themes, accent palette, glass surface, and typography"),
+			"Dock" => ("Dock Layout", "Position, proportions, and multi-display behavior"),
+			"Widgets" => ("Widgets", "Toggle dock islands, customize colors, or drag to reorder"),
+			"Automation" => ("Automation", "Switch Silent, Balanced, or Turbo automatically by app"),
+			"Presets" => ("Presets", "Save, restore, and share full dock configurations"),
+			"Behavior" => ("System", "Startup behavior, Windows search, updates, and diagnostics"),
+			_ => (tab, ""),
+		};
+	}
+
+	private void UpdatePageHeader(string title, string sub)
+	{
+		if (_pageTitle != null)
+		{
+			_pageTitle.Text = title;
+		}
+		if (_pageSub != null)
+		{
+			_pageSub.Text = sub;
+		}
+	}
+
+	private static Border GroupCard(params FrameworkElement?[] items)
+	{
+		StackPanel stack = new StackPanel();
+		bool any = false;
+		foreach (FrameworkElement? el in items)
+		{
+			if (el == null)
+			{
+				continue;
+			}
+			if (any)
+			{
+				Border div = Ui.Divider();
+				div.Margin = new Thickness(2.0, 2.0, 0.0, 2.0);
+				stack.Children.Add(div);
+			}
+			stack.Children.Add(el);
+			any = true;
+		}
+		return new Border
+		{
+			CornerRadius = new CornerRadius(13.0),
+			BorderThickness = new Thickness(1.0),
+			Padding = new Thickness(13.0, 4.0, 13.0, 4.0),
+			Margin = new Thickness(0.0, 2.0, 0.0, 4.0),
+			Child = stack
+		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "IslandEdge");
 	}
 
 	private void Rescale()
@@ -1023,17 +1297,18 @@ public sealed class CustomizePanel : Flyout
 	{
 		_updateKey = UpdateKey();
 		page.Children.Add(Ui.Section("UPDATES"));
+		FrameworkElement? whatsNew = null;
 		if ((object)ReleaseNotes.For(ReleaseNotes.Current) != null)
 		{
-			page.Children.Add(Ui.Row("\ue735", "What's new in " + ReleaseNotes.Current, () =>
+			whatsNew = Ui.Row("\ue735", "What's new in " + ReleaseNotes.Current, () =>
 			{
 				Dismiss(instant: true);
 				WhatsNewWindow.Open(null, _dock);
-			}, "The highlights of this version", null, "AccentText"));
+			}, "The highlights of this version", null, "AccentText");
 		}
 		if (Updater.FromStore)
 		{
-			page.Children.Add(Note("Updates come from the Microsoft Store."));
+			page.Children.Add(GroupCard(whatsNew, Note("Updates come from the Microsoft Store.")));
 			return;
 		}
 		FrameworkElement frameworkElement = (Updater.Ready ? Pill(UpdateLabel(), Updater.Install, small: true) : Pill(Updater.Checking ? "Checking…" : "Check now", () =>
@@ -1048,8 +1323,6 @@ public sealed class CustomizePanel : Flyout
 		{
 			frameworkElement.ToolTip = Ui.Tip("Check now", "Compares with the update folder; a different version there is installed right away");
 		}
-		page.Children.Add(Line("Tabby Taskbar " + Updater.Short(Updater.DockVersion), frameworkElement));
-		page.Children.Add(_dockStatus = Note(UpdateStatus(Updater.Dock)));
 		string root = Updater.Root();
 		StackPanel stackPanel = new StackPanel
 		{
@@ -1070,12 +1343,11 @@ public sealed class CustomizePanel : Flyout
 				OpenUpdateFolder(root);
 			}
 		}, small: true));
-		page.Children.Add(Line("Updates from", stackPanel, "Where new versions of Tabby come from"));
-		TextBlock textBlock = Note(root ?? "Not set yet");
-		textBlock.TextTrimming = TextTrimming.CharacterEllipsis;
-		textBlock.TextWrapping = TextWrapping.NoWrap;
-		textBlock.ToolTip = root;
-		page.Children.Add(textBlock);
+		page.Children.Add(GroupCard(
+			whatsNew,
+			Line("Tabby Taskbar " + Updater.Short(Updater.DockVersion), frameworkElement, UpdateStatus(Updater.Dock)),
+			Line("Updates from", stackPanel, root ?? "No update folder configured")));
+		_dockStatus = null;
 	}
 
 	private void OpenUpdateFolder(string root)
@@ -2146,13 +2418,13 @@ public sealed class CustomizePanel : Flyout
 
 	private void BuildAutomation(StackPanel page)
 	{
-		page.Children.Add(Ui.Section("AUTOMATION"));
-		page.Children.Add(Spotted(Line("App-triggered power modes", Ui.Switch(_s.PowerRulesEnabled, (bool v) =>
+		page.Children.Add(Ui.Section("POWER RULES"));
+		page.Children.Add(GroupCard(Spotted(Line("App-triggered power modes", Ui.Switch(_s.PowerRulesEnabled, (bool v) =>
 		{
 			_s.PowerRulesEnabled = v;
 			Save();
 			PowerRules.Sync();
-		}), "Automatically switch Silent / Balanced / Turbo when specific apps open or close (routes through G-Helper if running)"), "App-triggered power modes", "Automatic Silent, Balanced, or Turbo per app", "automation power mode rules ghelper game turbo silent balanced", "line"));
+		}), "Automatically switch Silent / Balanced / Turbo when apps open or close (routes through G-Helper if running)"), "App-triggered power modes", "Automatic Silent, Balanced, or Turbo per app", "automation power mode rules ghelper game turbo silent balanced", "line")));
 
 		StackPanel list = new StackPanel();
 		StackPanel pickerHost = new StackPanel();
@@ -2473,28 +2745,28 @@ public sealed class CustomizePanel : Flyout
 		{
 			Visibility = ((!open) ? Visibility.Collapsed : Visibility.Visible)
 		};
-		TextBlock chevron = Ui.Icon(open ? "\ue70e" : "\ue70d", 10.0, "TextDim");
-		TextBlock label = Ui.Label(open ? "Fewer options" : "More options", 12.5, "TextDim");
-		StackPanel stackPanel = new StackPanel
-		{
-			Orientation = Orientation.Horizontal,
-			HorizontalAlignment = HorizontalAlignment.Left
-		};
-		label.Margin = new Thickness(0.0, 0.0, 8.0, 0.0);
-		stackPanel.Children.Add(label);
-		stackPanel.Children.Add(chevron);
+		TextBlock chevron = Ui.Icon(open ? "\ue70e" : "\ue70d", 10.5, "TextDim");
+		chevron.VerticalAlignment = VerticalAlignment.Center;
+		TextBlock label = Ui.Label(open ? "Hide advanced options" : "Advanced options", 12.0, "TextDim", bold: true);
+		label.VerticalAlignment = VerticalAlignment.Center;
+		Grid row = new Grid();
+		row.ColumnDefinitions.Add(new ColumnDefinition());
+		row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		row.Children.Add(label);
+		Grid.SetColumn(chevron, 1);
+		row.Children.Add(chevron);
 		Border button = new Border
 		{
-			CornerRadius = new CornerRadius(9.0),
-			Padding = new Thickness(10.0, 7.0, 10.0, 7.0),
-			Margin = new Thickness(-6.0, 12.0, 0.0, 2.0),
-			HorizontalAlignment = HorizontalAlignment.Left,
-			Child = stackPanel
-		};
+			CornerRadius = new CornerRadius(10.0),
+			BorderThickness = new Thickness(1.0),
+			Padding = new Thickness(13.0, 8.0, 13.0, 8.0),
+			Margin = new Thickness(0.0, 14.0, 0.0, 4.0),
+			Child = row
+		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "IslandEdge");
 		button.Press(() =>
 		{
 			Set(!open, reveal: true);
-		}, 1.02, 0.96, button);
+		}, 1.0, 0.985, button);
 		_unfold[body] = () =>
 		{
 			if (!open)
@@ -2521,13 +2793,13 @@ public sealed class CustomizePanel : Flyout
 			}
 			body.Visibility = ((!open) ? Visibility.Collapsed : Visibility.Visible);
 			chevron.Text = (open ? "\ue70e" : "\ue70d");
-			label.Text = (open ? "Fewer options" : "More options");
+			label.Text = (open ? "Hide advanced options" : "Advanced options");
 			if (open)
 			{
 				if (Motion.On)
 				{
-					Motion.To(body, UIElement.OpacityProperty, 1.0, 200.0, Motion.Out, null, 0.0);
-					Motion.To(Motion.Fx(body).Move, TranslateTransform.YProperty, 0.0, 380.0, Motion.Spring, null, 8.0);
+					Motion.To(body, UIElement.OpacityProperty, 1.0, 160.0, Motion.Out, null, 0.0);
+					Motion.To(Motion.Fx(body).Move, TranslateTransform.YProperty, 0.0, 200.0, Motion.Out, null, 5.0);
 				}
 				if (reveal)
 				{
@@ -3057,7 +3329,7 @@ public sealed class CustomizePanel : Flyout
 	{
 		StackPanel stackPanel = new StackPanel
 		{
-			Margin = new Thickness(12.0, 0.0, 8.0, 6.0)
+			Margin = new Thickness(22.0, 10.0, 18.0, 18.0)
 		};
 		_pages[tab] = stackPanel;
 		return stackPanel;
@@ -3075,18 +3347,17 @@ public sealed class CustomizePanel : Flyout
 			return;
 		}
 		_tab = tab;
-		if (_tabs != null)
-		{
-			Ui.Select(_tabs, tab);
-		}
+		PaintNav(tab);
+		var (title, sub) = PageMeta(tab);
+		UpdatePageHeader(title, sub);
 		if (_page.Content != value)
 		{
 			_page.Content = value;
 			_scroll.ScrollToVerticalOffset(0.0);
 			if (animate && Motion.On)
 			{
-				Motion.To(value, UIElement.OpacityProperty, 1.0, 200.0, Motion.Out, null, 0.0);
-				Motion.To(Motion.Fx(value).Move, TranslateTransform.YProperty, 0.0, 380.0, Motion.Spring, null, 8.0);
+				Motion.To(value, UIElement.OpacityProperty, 1.0, 150.0, Motion.Out, null, 0.0);
+				Motion.To(Motion.Fx(value).Move, TranslateTransform.YProperty, 0.0, 190.0, Motion.Out, null, 5.0);
 			}
 		}
 	}
@@ -4114,7 +4385,7 @@ public sealed class CustomizePanel : Flyout
 	{
 		Win32.Display display = _dock.Display;
 		double num = (double)display.Work.Height / Math.Max(0.5, display.Scale);
-		_scroll.Height = Math.Min(500.0, Math.Max(240.0, num - 300.0));
+		_scroll.Height = Math.Min(500.0, Math.Max(260.0, num - 230.0));
 	}
 
 	protected override void OnOpening()
@@ -5041,7 +5312,7 @@ public sealed class CustomizePanel : Flyout
 	{
 		Grid grid = new Grid
 		{
-			Margin = new Thickness(2.0, 5.0, 0.0, 5.0),
+			Margin = new Thickness(0.0, 7.0, 0.0, 7.0),
 			MinHeight = 30.0,
 			Tag = new Find(label, hint)
 		};
@@ -5054,45 +5325,15 @@ public sealed class CustomizePanel : Flyout
 		{
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		DockPanel dockPanel = new DockPanel
-		{
-			LastChildFill = false
-		};
-		TextBlock element = Ui.Label(label);
-		dockPanel.Children.Add(element);
-		if ((hint != null) & inline)
+		TextBlock element = Ui.Label(label, 12.5, "Text", bold: false);
+		element.TextTrimming = TextTrimming.CharacterEllipsis;
+		stackPanel.Children.Add(element);
+		if (!string.IsNullOrWhiteSpace(hint))
 		{
 			TextBlock textBlock = Ui.Label(hint, 11.0, "TextFaint");
 			textBlock.TextWrapping = TextWrapping.Wrap;
-			textBlock.Margin = new Thickness(0.0, 0.0, 10.0, 0.0);
-			stackPanel.Children.Add(dockPanel);
+			textBlock.Margin = new Thickness(0.0, 1.0, 12.0, 0.0);
 			stackPanel.Children.Add(textBlock);
-		}
-		else
-		{
-			if (hint != null)
-			{
-				Border info = new Border
-				{
-					Background = Brushes.Transparent,
-					Padding = new Thickness(5.0, 3.0, 5.0, 3.0),
-					Margin = new Thickness(1.0, 0.0, 6.0, 0.0),
-					VerticalAlignment = VerticalAlignment.Center,
-					Child = Ui.Icon("\ue946", 11.0, "TextFaint"),
-					ToolTip = Ui.Tip(label, hint)
-				};
-				ToolTipService.SetInitialShowDelay(info, 120);
-				info.MouseEnter += (object _, MouseEventArgs _) =>
-				{
-					((TextBlock)info.Child).Res(TextBlock.ForegroundProperty, "Text");
-				};
-				info.MouseLeave += (object _, MouseEventArgs _) =>
-				{
-					((TextBlock)info.Child).Res(TextBlock.ForegroundProperty, "TextFaint");
-				};
-				dockPanel.Children.Add(info);
-			}
-			stackPanel.Children.Add(dockPanel);
 		}
 		grid.Children.Add(stackPanel);
 		control.VerticalAlignment = VerticalAlignment.Center;
@@ -5106,7 +5347,7 @@ public sealed class CustomizePanel : Flyout
 			{
 				Height = GridLength.Auto
 			});
-			control.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			control.Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
 			control.HorizontalAlignment = HorizontalAlignment.Stretch;
 			Grid.SetRow(control, 1);
 			Grid.SetColumnSpan(control, 2);
@@ -5620,7 +5861,7 @@ public sealed class CustomizePanel : Flyout
 		box.SetResourceReference(Control.ForegroundProperty, "Text");
 		box.SetResourceReference(TextBoxBase.CaretBrushProperty, "Text");
 		AutomationProperties.SetName(box, "Search settings");
-		TextBlock hint = (_findHint = Ui.Label("Search", 13.0, "TextFaint"));
+		TextBlock hint = (_findHint = Ui.Label("Search settings…", 12.5, "TextFaint"));
 		hint.IsHitTestVisible = false;
 		hint.VerticalAlignment = VerticalAlignment.Center;
 		hint.Margin = new Thickness(2.0, 0.0, 0.0, 0.0);
@@ -5669,18 +5910,17 @@ public sealed class CustomizePanel : Flyout
 		grid2.Children.Add(border);
 		Border bar = (_find = new Border
 		{
-			Height = 32.0,
-			CornerRadius = new CornerRadius(16.0),
-			Padding = new Thickness(12.0, 0.0, 5.0, 0.0),
+			Height = 34.0,
+			CornerRadius = new CornerRadius(10.0),
+			Padding = new Thickness(10.0, 0.0, 5.0, 0.0),
 			BorderThickness = new Thickness(1.0),
-			Margin = new Thickness(0.0, 0.0, 8.0, 0.0),
+			Margin = new Thickness(0.0, 0.0, 0.0, 6.0),
 			Child = grid2,
-			Width = 128.0,
-			HorizontalAlignment = HorizontalAlignment.Right,
+			HorizontalAlignment = HorizontalAlignment.Stretch,
 			VerticalAlignment = VerticalAlignment.Center,
 			Cursor = Cursors.IBeam,
-			ToolTip = Ui.Tip("Search", "Every setting on every tab. Ctrl+F, or just start typing")
-		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "IslandEdge"));
+			ToolTip = Ui.Tip("Search settings", "Every setting on every tab (Ctrl+F)")
+		}.Res(Border.BackgroundProperty, "Row").Res(Border.BorderBrushProperty, "IslandEdge"));
 		ToolTipService.SetInitialShowDelay(bar, 700);
 		bar.PreviewMouseLeftButtonDown += (object _, MouseButtonEventArgs _) =>
 		{
@@ -5740,59 +5980,9 @@ public sealed class CustomizePanel : Flyout
 
 	private void LayBar(bool wide, bool animate)
 	{
-		Border bar = _find;
-		if (bar == null)
-		{
-			return;
-		}
-		Grid head = _head;
-		if (head == null)
-		{
-			return;
-		}
-		if (_findHint != null)
-		{
-			_findHint.Text = (wide ? "Search every setting" : "Search");
-		}
 		if (_findClear != null)
 		{
-			_findClear.Visibility = ((!wide) ? Visibility.Collapsed : Visibility.Visible);
-		}
-		FrameworkElement[] array = new FrameworkElement[2] { _headTitle, _headUpdate };
-		foreach (FrameworkElement frameworkElement in array)
-		{
-			if (frameworkElement != null)
-			{
-				frameworkElement.IsHitTestVisible = !wide;
-				if (animate && Motion.On)
-				{
-					Motion.Fade(frameworkElement, (!wide) ? 1 : 0, 140.0);
-					continue;
-				}
-				frameworkElement.BeginAnimation(UIElement.OpacityProperty, null);
-				frameworkElement.Opacity = ((!wide) ? 1 : 0);
-			}
-		}
-		if (!animate || !Motion.On || head.ActualWidth <= 0.0)
-		{
-			Settle();
-			return;
-		}
-		double num = head.ActualWidth - bar.Margin.Left - bar.Margin.Right;
-		double value = ((bar.ActualWidth > 0.0) ? bar.ActualWidth : 128.0);
-		bar.HorizontalAlignment = HorizontalAlignment.Right;
-		Motion.To(bar, FrameworkElement.WidthProperty, wide ? num : 128.0, 520.0, Motion.Calm, () =>
-		{
-			if (_searching == wide)
-			{
-				Settle();
-			}
-		}, value);
-		void Settle()
-		{
-			bar.BeginAnimation(FrameworkElement.WidthProperty, null);
-			bar.Width = (wide ? double.NaN : 128.0);
-			bar.HorizontalAlignment = (wide ? HorizontalAlignment.Stretch : HorizontalAlignment.Right);
+			_findClear.Visibility = (wide ? Visibility.Visible : Visibility.Collapsed);
 		}
 	}
 
@@ -5809,11 +5999,8 @@ public sealed class CustomizePanel : Flyout
 			_sel = 0;
 			_scrollBefore = _scroll.VerticalOffset;
 			LayBar(wide: true, animate: true);
-			if (_tabs != null)
-			{
-				Ui.Select(_tabs, "");
-				Motion.Fade(_tabs, 0.5);
-			}
+			PaintNav("");
+			UpdatePageHeader("Search settings", "Matches across every category");
 			ShowResults();
 		}
 		if (!findBox.IsKeyboardFocused)
@@ -5833,18 +6020,6 @@ public sealed class CustomizePanel : Flyout
 		_hitRows.Clear();
 		_findBox?.Clear();
 		LayBar(wide: false, animate);
-		if (_tabs != null)
-		{
-			if (animate)
-			{
-				Motion.Fade(_tabs, 1.0);
-			}
-			else
-			{
-				_tabs.BeginAnimation(UIElement.OpacityProperty, null);
-				_tabs.Opacity = 1.0;
-			}
-		}
 		TextBox? findBox = _findBox;
 		if (findBox != null && findBox.IsKeyboardFocused)
 		{
@@ -5956,7 +6131,8 @@ public sealed class CustomizePanel : Flyout
 		{
 			textBlock2.Text = name;
 		}
-		string crumb = ((spot.Section == null || spot.Find.Kind == "section") ? spot.Tab : (spot.Tab + "  ›  " + spot.Section));
+		string tabTitle = TabDisplayTitle(spot.Tab);
+		string crumb = ((spot.Section == null || spot.Find.Kind == "section") ? tabTitle : (tabTitle + "  ›  " + spot.Section));
 		TextBlock textBlock3 = Ui.Label(crumb, 11.0, "TextFaint");
 		textBlock3.TextTrimming = TextTrimming.CharacterEllipsis;
 		StackPanel stackPanel = new StackPanel
@@ -6384,7 +6560,7 @@ public sealed class CustomizePanel : Flyout
 	{
 		string text = spot.Find.Name.ToLowerInvariant();
 		string text2 = (spot.Find.Hint ?? "").ToLowerInvariant();
-		string text3 = (spot.Tab + " " + spot.Section).ToLowerInvariant();
+		string text3 = (spot.Tab + " " + TabDisplayTitle(spot.Tab) + " " + spot.Section).ToLowerInvariant();
 		string text4 = (spot.Find.Words ?? "").ToLowerInvariant();
 		double num = 0.0;
 		foreach (string text5 in tokens)
