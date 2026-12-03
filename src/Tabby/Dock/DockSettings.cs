@@ -123,6 +123,8 @@ public sealed class DockSettings : IDockLayout
 
 	public bool ShowStats { get; set; } = true;
 
+	public bool StatsShowProcesses { get; set; }
+
 	public List<string> WidgetOrder { get; set; } = new List<string>();
 
 	public List<string> Toggles { get; set; }
@@ -319,6 +321,12 @@ public sealed class DockSettings : IDockLayout
 				}
 			}
 			dockSettings.Version = 6;
+			dockSettings.Save();
+		}
+		if (dockSettings.Version < 7)
+		{
+			dockSettings.StatsShowProcesses = false;
+			dockSettings.Version = 7;
 			dockSettings.Save();
 		}
 		dockSettings.TogglesMore ??= new List<string>();

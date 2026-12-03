@@ -47,7 +47,7 @@ public sealed class StatsIsland : IslandButton, IDisposable
 			VerticalAlignment = VerticalAlignment.Center
 		};
 		_cpu = Ui.DockLabel("CPU 100%", m.Font - 0.5, "Text", bold: true, display: true);
-		_ram = Ui.DockLabel("RAM 100%", m.Font - 3.0, "TextDim");
+		_ram = Ui.DockLabel("RAM 100% · GPU 100%", m.Font - 3.0, "TextDim");
 		_cpu.HorizontalAlignment = HorizontalAlignment.Left;
 		_ram.HorizontalAlignment = HorizontalAlignment.Left;
 		System.Windows.Documents.Typography.SetNumeralAlignment(_cpu, FontNumeralAlignment.Tabular);
@@ -61,7 +61,7 @@ public sealed class StatsIsland : IslandButton, IDisposable
 		}
 		stack.Width = Math.Ceiling(maxW) + 1.0;
 		_cpu.Text = "CPU 0%";
-		_ram.Text = "RAM 0%";
+		_ram.Text = "RAM 0% · GPU —";
 		_ram.Margin = new Thickness(0.0, -1.0, 0.0, 0.0);
 		stack.Children.Add(_cpu);
 		if (!DockWindow.Compacting)
@@ -96,16 +96,21 @@ public sealed class StatsIsland : IslandButton, IDisposable
 			SystemStats.Snapshot s = await Task.Run(SystemStats.Read);
 			int cpu = (int)Math.Round(s.CpuPercent);
 			int ram = (int)Math.Round(s.RamPercent);
+			int? gpu = s.Gpu?.LoadPercent.HasValue == true ? (int)Math.Round(s.Gpu.LoadPercent.Value) : null;
 			_cpu.Text = $"CPU {cpu}%";
-			_ram.Text = $"RAM {ram}%";
-			int peak = Math.Max(cpu, ram);
+			_ram.Text = gpu.HasValue ? $"RAM {ram}% · GPU {gpu.Value}%" : $"RAM {ram}% · GPU —";
+			int peak = Math.Max(Math.Max(cpu, ram), gpu ?? 0);
 			string hex = ((peak >= 85) ? "#FF6B6B" : ((peak >= 65) ? "#FACC15" : "#4ADE80"));
 			SolidColorBrush brush = new SolidColorBrush(ThemeManager.Hex(hex));
 			brush.Freeze();
 			_glyph.Fill = brush;
+			string gpuTip = s.Gpu != null
+				? $"GPU {(gpu.HasValue ? $"{gpu.Value}%" : "—")} · {(s.Gpu.TempC.HasValue ? $"{s.Gpu.TempC.Value:0}°C" : "—")}"
+				: "GPU —";
+			string diskTip = s.Disk != null ? $"Disk {s.Disk.Drive} {s.Disk.UsedPercent:0}%" : "Disk —";
 			ToolTip = Ui.Tip(
-				$"CPU {cpu}% · RAM {ram}%",
-				$"{s.RamUsedGb:0.0} / {s.RamTotalGb:0.0} GB · ↓ {SystemStats.FormatRate(s.DownBytesPerSec)}  ↑ {SystemStats.FormatRate(s.UpBytesPerSec)}",
+				$"CPU {cpu}% · {gpuTip} · RAM {ram}%",
+				$"{s.RamUsedGb:0.0} / {s.RamTotalGb:0.0} GB · {diskTip} · ↓ {SystemStats.FormatRate(s.DownBytesPerSec)}  ↑ {SystemStats.FormatRate(s.UpBytesPerSec)}",
 				"Click for live breakdown");
 		}
 		finally

@@ -28,10 +28,40 @@ public sealed class ClipboardPanel : Flyout
 	{
 		Card.Padding = new Thickness(12.0, 14.0, 12.0, 10.0);
 		StackPanel root = new StackPanel();
+		StackPanel headerRight = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		StackPanel ocrLabelRow = new StackPanel
+		{
+			Orientation = Orientation.Horizontal,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		TextBlock ocrIcon = Ui.Icon("\ue8a7", 11.5, "AccentText");
+		ocrIcon.Margin = new Thickness(0.0, 0.0, 5.0, 0.0);
+		ocrLabelRow.Children.Add(ocrIcon);
+		ocrLabelRow.Children.Add(Ui.Label("Select text", 11.5, "Text", bold: true));
+		Border ocrBtn = new Border
+		{
+			CornerRadius = new CornerRadius(10.0),
+			Padding = new Thickness(9.0, 5.0, 9.0, 5.0),
+			BorderThickness = new Thickness(1.0),
+			Child = ocrLabelRow,
+			VerticalAlignment = VerticalAlignment.Center,
+			ToolTip = Ui.Tip("Select text from screen (Ctrl+Alt+O)")
+		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "IslandEdge");
+		ocrBtn.Press(() =>
+		{
+			OcrOverlay.CaptureFromScreen();
+		}, 1.04, 0.94, ocrBtn);
+		headerRight.Children.Add(ocrBtn);
+
 		_clearBtn = new Border
 		{
 			CornerRadius = new CornerRadius(10.0),
 			Padding = new Thickness(10.0, 5.0, 10.0, 5.0),
+			Margin = new Thickness(6.0, 0.0, 0.0, 0.0),
 			Child = Ui.Label("Clear", 11.5, "TextDim", bold: true),
 			VerticalAlignment = VerticalAlignment.Center,
 			ToolTip = Ui.Tip("Clear unpinned items")
@@ -40,8 +70,9 @@ public sealed class ClipboardPanel : Flyout
 		{
 			ClipboardHistory.Clear(keepPinned: true);
 		}, 1.04, 0.94, _clearBtn);
+		headerRight.Children.Add(_clearBtn);
 		Grid header;
-		(header, _badge, _status) = PanelParts.Header("\ue77f", "Clipboard", _clearBtn);
+		(header, _badge, _status) = PanelParts.Header("\ue77f", "Clipboard", headerRight);
 		PanelParts.PaintBadge(_badge, on: true);
 		root.Children.Add(header);
 
@@ -82,12 +113,12 @@ public sealed class ClipboardPanel : Flyout
 		searchBox.Child = searchGrid;
 		root.Children.Add(searchBox);
 
-		root.Children.Add(new ScrollViewer
+		root.Children.Add(Ui.SmoothScroll(new ScrollViewer
 		{
 			Content = _list,
 			MaxHeight = 360.0,
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-		});
+		}));
 		Card.Child = root;
 		Shown += () =>
 		{
@@ -161,10 +192,8 @@ public sealed class ClipboardPanel : Flyout
 			Width = GridLength.Auto
 		});
 
-		StackPanel left = new StackPanel
-		{
-			IsHitTestVisible = false
-		};
+		StackPanel left = new StackPanel();
+		Border? copyTextBtn = null;
 		if (entry.Image != null)
 		{
 			Border thumbWrap = new Border
@@ -174,6 +203,7 @@ public sealed class ClipboardPanel : Flyout
 				MaxHeight = 84.0,
 				HorizontalAlignment = HorizontalAlignment.Left,
 				Margin = new Thickness(0.0, 0.0, 0.0, 4.0),
+				IsHitTestVisible = false,
 				Child = new Image
 				{
 					Source = entry.Image,
@@ -183,10 +213,59 @@ public sealed class ClipboardPanel : Flyout
 				}
 			};
 			left.Children.Add(thumbWrap);
-			left.Children.Add(Ui.Label($"Image · {entry.ImageWidth}×{entry.ImageHeight} · {FormatTime(entry.CopiedAt)}", 11.0, "TextFaint"));
+			TextBlock meta = Ui.Label($"Image · {entry.ImageWidth}×{entry.ImageHeight} · {FormatTime(entry.CopiedAt)}", 11.0, "TextFaint");
+			meta.IsHitTestVisible = false;
+			left.Children.Add(meta);
+
+			TextBlock btnIcon = Ui.Icon("\ue8a7", 11.0, "AccentText");
+			btnIcon.Margin = new Thickness(0.0, 0.0, 5.0, 0.0);
+			TextBlock btnLabel = Ui.Label("Copy text", 11.0, "TextDim", bold: true);
+			StackPanel btnRow = new StackPanel
+			{
+				Orientation = Orientation.Horizontal,
+				VerticalAlignment = VerticalAlignment.Center
+			};
+			btnRow.Children.Add(btnIcon);
+			btnRow.Children.Add(btnLabel);
+			copyTextBtn = new Border
+			{
+				CornerRadius = new CornerRadius(7.0),
+				Padding = new Thickness(8.0, 3.5, 8.0, 3.5),
+				Margin = new Thickness(0.0, 6.0, 0.0, 0.0),
+				HorizontalAlignment = HorizontalAlignment.Left,
+				BorderThickness = new Thickness(1.0),
+				Child = btnRow,
+				ToolTip = Ui.Tip("Extract and copy text from this image")
+			}.Res(Border.BackgroundProperty, "Card").Res(Border.BorderBrushProperty, "IslandEdge");
+			var storedImage = entry.Image;
+			copyTextBtn.Press(async () =>
+			{
+				btnLabel.Text = "Reading…";
+				string found = await ScreenOcr.RecognizeAsync(storedImage);
+				if (string.IsNullOrWhiteSpace(found))
+				{
+					btnIcon.Text = "\ue783";
+					btnLabel.Text = "No text";
+					_status.Text = "No text found in image";
+					return;
+				}
+				try
+				{
+					Clipboard.SetText(found);
+				}
+				catch (Exception ex)
+				{
+					App.Log(ex);
+				}
+				btnIcon.Text = "\ue73e";
+				btnLabel.Text = "Copied";
+				_status.Text = "Copied text from image";
+			}, 1.04, 0.94, copyTextBtn);
+			left.Children.Add(copyTextBtn);
 		}
 		else
 		{
+			left.IsHitTestVisible = false;
 			string preview = (entry.Text ?? "").Replace("\r\n", " ").Replace('\n', ' ').Trim();
 			TextBlock text = Ui.Label(preview, 12.5, "Text");
 			text.TextWrapping = TextWrapping.Wrap;
@@ -244,7 +323,7 @@ public sealed class ClipboardPanel : Flyout
 		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, entry.Pinned ? "Accent" : "IslandEdge");
 		card.Press(() =>
 		{
-			if (!pinBtn.IsMouseOver && !delBtn.IsMouseOver)
+			if (!pinBtn.IsMouseOver && !delBtn.IsMouseOver && (copyTextBtn == null || !copyTextBtn.IsMouseOver))
 			{
 				ClipboardHistory.Select(entry.Id);
 				Dismiss();

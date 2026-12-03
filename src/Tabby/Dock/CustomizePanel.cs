@@ -1271,11 +1271,19 @@ public sealed class CustomizePanel : Flyout
 			_s.Save();
 			_dock.SetTray(v);
 		}, new FrameworkElement[1] { Color("tray") });
-		Add("stats", "\ue9d9", "Performance", "CPU, RAM and network", L.ShowStats, (bool v) =>
+		Add("stats", "\ue9d9", "Performance", "CPU, GPU, RAM, disk and battery", L.ShowStats, (bool v) =>
 		{
 			E.ShowStats = v;
 			Save(rebuild: true);
-		}, new FrameworkElement[1] { Color("stats") });
+		}, new FrameworkElement[2]
+		{
+			Line("Top processes", Ui.Switch(_s.StatsShowProcesses, (bool v) =>
+			{
+				_s.StatsShowProcesses = v;
+				_s.Save();
+			}), "Show top apps in Performance panel"),
+			Color("stats")
+		});
 		Add("clock", "\ue121", "Clock", "Time and calendar", L.ShowClock, (bool v) =>
 		{
 			E.ShowClock = v;

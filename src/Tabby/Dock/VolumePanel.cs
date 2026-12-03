@@ -319,7 +319,7 @@ public sealed class VolumePanel : Flyout
 		});
 	}
 
-	private void SetDevicesOpen(bool open)
+	private void SetDevicesOpen(bool open, bool refit = true)
 	{
 		_devicesOpen = open;
 		_deviceChevron.Text = (open ? "\ue70e" : "\ue70d");
@@ -327,88 +327,48 @@ public sealed class VolumePanel : Flyout
 		if (!any)
 		{
 			_devicesClip.Visibility = Visibility.Collapsed;
+			if (refit) Refit();
 			return;
 		}
 		if (open && _mixerOpen)
 		{
-			SetMixer(false);
+			SetMixer(false, refit: false);
 		}
-		AnimateAccordion(_devicesClip, _devicesScroll, open, v => _devicesAnimating = v);
+		AnimateAccordion(_devicesClip, _devicesScroll, open, v => _devicesAnimating = v, refit);
 	}
 
-	private void AnimateAccordion(Border clip, ScrollViewer scroll, bool open, Action<bool> setAnimating)
+	private void AnimateAccordion(Border clip, ScrollViewer scroll, bool open, Action<bool> setAnimating, bool refit = true)
 	{
 		clip.BeginAnimation(FrameworkElement.HeightProperty, null);
 		scroll.BeginAnimation(UIElement.OpacityProperty, null);
 		TranslateTransform move = Motion.Fx(scroll).Move;
 		move.BeginAnimation(TranslateTransform.YProperty, null);
+		setAnimating(false);
+		clip.Height = double.NaN;
+		if (!open)
+		{
+			clip.Visibility = Visibility.Collapsed;
+			scroll.Opacity = 1.0;
+			move.Y = 0.0;
+			if (refit) Refit();
+			return;
+		}
+		clip.Visibility = Visibility.Visible;
 		if (!Motion.On)
 		{
-			clip.Height = double.NaN;
-			clip.Visibility = (open ? Visibility.Visible : Visibility.Collapsed);
 			scroll.Opacity = 1.0;
 			move.Y = 0.0;
-			RefitMixer();
+			if (refit) Refit();
 			return;
 		}
-		if (open)
-		{
-			clip.Visibility = Visibility.Visible;
-			clip.Height = double.NaN;
-			scroll.Opacity = 1.0;
-			move.Y = 0.0;
-			scroll.Measure(new Size(300.0, double.PositiveInfinity));
-			double target = Math.Min(scroll.MaxHeight, Math.Ceiling(scroll.DesiredSize.Height));
-			if (target <= 0.0)
-			{
-				clip.Visibility = Visibility.Collapsed;
-				Refit();
-				return;
-			}
-			clip.Height = target;
-			UpdateLayout();
-			RefitGrow();
-			setAnimating(true);
-			clip.Height = 0.0;
-			scroll.Opacity = 0.0;
-			move.Y = 6.0;
-			Motion.To(clip, FrameworkElement.HeightProperty, target, 260.0, Motion.Smooth, () =>
-			{
-				setAnimating(false);
-				clip.BeginAnimation(FrameworkElement.HeightProperty, null);
-				clip.Height = double.NaN;
-				Refit();
-			}, 0.0);
-			Motion.To(scroll, UIElement.OpacityProperty, 1.0, 190.0, Motion.Out, null, 0.0);
-			Motion.To(move, TranslateTransform.YProperty, 0.0, 220.0, Motion.Out, null, 6.0);
-			return;
-		}
-		double from = clip.ActualHeight;
-		if (from <= 0.0)
-		{
-			clip.Visibility = Visibility.Collapsed;
-			clip.Height = double.NaN;
-			scroll.Opacity = 1.0;
-			move.Y = 0.0;
-			Refit();
-			return;
-		}
-		setAnimating(true);
-		Motion.To(clip, FrameworkElement.HeightProperty, 0.0, 200.0, Motion.Smooth, () =>
-		{
-			setAnimating(false);
-			clip.Visibility = Visibility.Collapsed;
-			clip.BeginAnimation(FrameworkElement.HeightProperty, null);
-			clip.Height = double.NaN;
-			scroll.Opacity = 1.0;
-			move.Y = 0.0;
-			Refit();
-		}, from);
-		Motion.To(scroll, UIElement.OpacityProperty, 0.0, 150.0, Motion.Out, null, 1.0);
-		Motion.To(move, TranslateTransform.YProperty, 4.0, 180.0, Motion.Out, null, 0.0);
+		scroll.Opacity = 0.0;
+		move.Y = 6.0;
+		if (refit) Refit();
+		Motion.To(scroll, UIElement.OpacityProperty, 1.0, 160.0, Motion.Out, null, 0.0);
+		Motion.To(move, TranslateTransform.YProperty, 0.0, 200.0, Motion.Out, null, 6.0);
 	}
 
-	private void SetMixer(bool open)
+	private void SetMixer(bool open, bool refit = true)
 	{
 		_mixerOpen = open;
 		_appsChevron.Text = (open ? "\ue70e" : "\ue70d");
@@ -418,13 +378,14 @@ public sealed class VolumePanel : Flyout
 		if (!any)
 		{
 			_appsClip.Visibility = Visibility.Collapsed;
+			if (refit) Refit();
 			return;
 		}
 		if (open && _devicesOpen)
 		{
-			SetDevicesOpen(false);
+			SetDevicesOpen(false, refit: false);
 		}
-		AnimateAccordion(_appsClip, _appsScroll, open, v => _mixerAnimating = v);
+		AnimateAccordion(_appsClip, _appsScroll, open, v => _mixerAnimating = v, refit);
 	}
 
 	private void QueueRefitMixer()

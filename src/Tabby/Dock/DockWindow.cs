@@ -436,6 +436,10 @@ public sealed class DockWindow : Window
 			{
 				App.Log(new InvalidOperationException("Ctrl+Alt+T is taken by another app; the to-do hotkey is off."));
 			}
+			if (!Win32.RegisterHotKey(_hwnd, 2001, 16387u, 79u))
+			{
+				App.Log(new InvalidOperationException("Ctrl+Alt+O is taken by another app; the screen OCR hotkey is off."));
+			}
 			if (AnyTray())
 			{
 				TrayHost.Start();
@@ -2053,6 +2057,11 @@ public sealed class DockWindow : Window
 			OpenTodoHere();
 			handled = true;
 		}
+		else if (msg == 786 && wParam == 2001)
+		{
+			Dispatcher.BeginInvoke(new Action(OcrOverlay.CaptureFromScreen));
+			handled = true;
+		}
 		else if (msg == 74)
 		{
 			Win32.CopyData copyData = Marshal.PtrToStructure<Win32.CopyData>(lParam);
@@ -2136,6 +2145,7 @@ public sealed class DockWindow : Window
 		{
 			Win32.DeregisterShellHookWindow(_hwnd);
 			Win32.UnregisterHotKey(_hwnd, 2000);
+			Win32.UnregisterHotKey(_hwnd, 2001);
 			TrayHost.Stop();
 		}
 		All.Remove(this);

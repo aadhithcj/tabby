@@ -177,6 +177,7 @@ public partial class App : Application
 		PowerRules.Start(s);
 		Notifications.Warm();
 		BluetoothBattery.Warm();
+		WifiPanel.Warm(s.WifiScan);
 		Todos.StartReminders();
 		WaterNudge.Start(s);
 		FocusTimer.Restore(s);

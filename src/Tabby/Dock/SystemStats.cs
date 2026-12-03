@@ -1,15 +1,37 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace Tabby.Dock;
 
 internal static class SystemStats
 {
-	public sealed record Snapshot(double CpuPercent, double RamPercent, double RamUsedGb, double RamTotalGb, double DownBytesPerSec, double UpBytesPerSec, TimeSpan Uptime);
+	public sealed record GpuInfo(string Name, double? LoadPercent, double? TempC, double? FanPercent, double? VramUsedGb, double? VramTotalGb);
+
+	public sealed record DiskInfo(string Drive, double UsedGb, double TotalGb, double UsedPercent);
+
+	public sealed record Snapshot(
+		double CpuPercent,
+		double? CpuTempC,
+		double RamPercent,
+		double RamUsedGb,
+		double RamTotalGb,
+		double DownBytesPerSec,
+		double UpBytesPerSec,
+		TimeSpan Uptime,
+		GpuInfo? Gpu,
+		DiskInfo? Disk,
+		bool HasBattery,
+		int BatteryPercent,
+		bool BatteryCharging,
+		int BatterySecondsLeft);
 
 	public sealed record ProcInfo(int Pid, string Name, string? Path, double CpuPercent, double MemoryMb);
 
@@ -53,15 +75,64 @@ internal static class SystemStats
 
 	private static readonly object Gate = new object();
 
+	private static readonly object GpuGate = new object();
+
+	private static GpuInfo? _cachedGpu;
+
+	private static long _gpuTick;
+
+	private static bool _gpuUnavailable;
+
+	private static string? _nvidiaSmiPath;
+
+	private static readonly object TempGate = new object();
+
+	private static double? _cachedCpuTemp;
+
+	private static long _cpuTempTick;
+
+	private static bool _cpuTempUnavailable;
+
+	private static readonly object DiskGate = new object();
+
+	private static DiskInfo? _cachedDisk;
+
+	private static long _diskTick;
+
 	public static Snapshot Read()
 	{
+		double cpu;
+		double ramPct;
+		double usedGb;
+		double totalGb;
+		double down;
+		double up;
 		lock (Gate)
 		{
-			double cpu = ReadCpu();
-			(double ramPct, double usedGb, double totalGb) = ReadMemory();
-			(double down, double up) = ReadNetwork();
-			return new Snapshot(cpu, ramPct, usedGb, totalGb, down, up, TimeSpan.FromMilliseconds(Environment.TickCount64));
+			cpu = ReadCpu();
+			(ramPct, usedGb, totalGb) = ReadMemory();
+			(down, up) = ReadNetwork();
 		}
+		GpuInfo? gpu = ReadGpu();
+		double? cpuTemp = ReadCpuTempC();
+		DiskInfo? disk = ReadDisk();
+		var (hasBat, batPct, batChg) = SystemState.Battery();
+		int batSecs = (hasBat && !batChg) ? SystemState.BatterySecondsLeft() : -1;
+		return new Snapshot(
+			cpu,
+			cpuTemp,
+			ramPct,
+			usedGb,
+			totalGb,
+			down,
+			up,
+			TimeSpan.FromMilliseconds(Environment.TickCount64),
+			gpu,
+			disk,
+			hasBat,
+			batPct,
+			batChg,
+			batSecs);
 	}
 
 	public static List<ProcInfo> TopProcesses(int count = 6)
@@ -135,6 +206,241 @@ internal static class SystemStats
 			return $"{bytesPerSec / 1024.0:0} KB/s";
 		}
 		return $"{Math.Max(0.0, bytesPerSec):0} B/s";
+	}
+
+	public static string FormatDuration(int seconds)
+	{
+		if (seconds <= 0)
+		{
+			return "—";
+		}
+		TimeSpan ts = TimeSpan.FromSeconds(seconds);
+		int hours = (int)ts.TotalHours;
+		if (hours > 0)
+		{
+			return $"{hours}h {ts.Minutes}m";
+		}
+		return $"{Math.Max(1, ts.Minutes)}m";
+	}
+
+	private static GpuInfo? ReadGpu()
+	{
+		lock (GpuGate)
+		{
+			if (_gpuUnavailable)
+			{
+				return null;
+			}
+			long now = Environment.TickCount64;
+			if (_gpuTick != 0 && now - _gpuTick < 2500L)
+			{
+				return _cachedGpu;
+			}
+			_nvidiaSmiPath ??= ResolveNvidiaSmi();
+			if (_nvidiaSmiPath == null)
+			{
+				_gpuUnavailable = true;
+				return null;
+			}
+			try
+			{
+				using Process proc = new Process();
+				proc.StartInfo = new ProcessStartInfo
+				{
+					FileName = _nvidiaSmiPath,
+					Arguments = "--query-gpu=name,utilization.gpu,temperature.gpu,fan.speed,memory.used,memory.total --format=csv,noheader,nounits",
+					UseShellExecute = false,
+					CreateNoWindow = true,
+					RedirectStandardOutput = true,
+					RedirectStandardError = true
+				};
+				if (!proc.Start())
+				{
+					_gpuTick = now;
+					return _cachedGpu;
+				}
+				string output = proc.StandardOutput.ReadToEnd();
+				proc.WaitForExit(1000);
+				string? line = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+				if (!string.IsNullOrWhiteSpace(line))
+				{
+					string[] cols = line.Split(',');
+					if (cols.Length >= 6)
+					{
+						string name = cols[0].Trim();
+						double? load = ParseNullable(cols[1]);
+						double? temp = ParseNullable(cols[2]);
+						double? fan = ParseNullable(cols[3]);
+						double? memUsedMb = ParseNullable(cols[4]);
+						double? memTotalMb = ParseNullable(cols[5]);
+						_cachedGpu = new GpuInfo(
+							string.IsNullOrWhiteSpace(name) ? "NVIDIA GPU" : name,
+							load,
+							temp,
+							fan,
+							memUsedMb.HasValue ? memUsedMb.Value / 1024.0 : null,
+							memTotalMb.HasValue ? memTotalMb.Value / 1024.0 : null);
+					}
+				}
+				_gpuTick = Environment.TickCount64;
+				return _cachedGpu;
+			}
+			catch (Exception)
+			{
+				_gpuTick = Environment.TickCount64;
+				return _cachedGpu;
+			}
+		}
+	}
+
+	private static string? ResolveNvidiaSmi()
+	{
+		string sys = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
+		if (File.Exists(sys))
+		{
+			return sys;
+		}
+		string nv = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe");
+		return File.Exists(nv) ? nv : null;
+	}
+
+	private static double? ParseNullable(string raw)
+	{
+		string s = raw.Trim();
+		if (s.Length == 0 || s.Contains("N/A", StringComparison.OrdinalIgnoreCase) || s.Contains("Not Supported", StringComparison.OrdinalIgnoreCase))
+		{
+			return null;
+		}
+		return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) ? val : null;
+	}
+
+	private static double? ReadCpuTempC()
+	{
+		lock (TempGate)
+		{
+			if (_cpuTempUnavailable)
+			{
+				return null;
+			}
+			long now = Environment.TickCount64;
+			if (_cpuTempTick != 0 && now - _cpuTempTick < 5000L)
+			{
+				return _cachedCpuTemp;
+			}
+			_cpuTempTick = now;
+			object? loc = null;
+			object? svc = null;
+			object? col = null;
+			try
+			{
+				Type? locType = Type.GetTypeFromProgID("WbemScripting.SWbemLocator");
+				if (locType == null)
+				{
+					_cpuTempUnavailable = true;
+					return null;
+				}
+				loc = Activator.CreateInstance(locType);
+				if (loc == null)
+				{
+					_cpuTempUnavailable = true;
+					return null;
+				}
+				svc = locType.InvokeMember("ConnectServer", BindingFlags.InvokeMethod, null, loc, new object[] { ".", @"root\wmi" });
+				if (svc == null)
+				{
+					_cpuTempUnavailable = true;
+					return null;
+				}
+				col = svc.GetType().InvokeMember("ExecQuery", BindingFlags.InvokeMethod, null, svc, new object[] { "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature" });
+				double best = double.NaN;
+				if (col is IEnumerable enumerable)
+				{
+					foreach (object item in enumerable)
+					{
+						try
+						{
+							object? props = item.GetType().InvokeMember("Properties_", BindingFlags.GetProperty, null, item, null);
+							object? prop = props?.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, props, new object[] { "CurrentTemperature", 0 });
+							object? val = prop?.GetType().InvokeMember("Value", BindingFlags.GetProperty, null, prop, null);
+							if (val != null)
+							{
+								double c = Convert.ToDouble(val, CultureInfo.InvariantCulture) / 10.0 - 273.15;
+								if (c > 0.0 && c < 140.0 && (double.IsNaN(best) || c > best))
+								{
+									best = c;
+								}
+							}
+						}
+						finally
+						{
+							if (Marshal.IsComObject(item))
+							{
+								Marshal.ReleaseComObject(item);
+							}
+						}
+					}
+				}
+				if (double.IsNaN(best))
+				{
+					_cpuTempUnavailable = true;
+					_cachedCpuTemp = null;
+				}
+				else
+				{
+					_cachedCpuTemp = best;
+				}
+				return _cachedCpuTemp;
+			}
+			catch (Exception)
+			{
+				_cpuTempUnavailable = true;
+				_cachedCpuTemp = null;
+				return null;
+			}
+			finally
+			{
+				ReleaseCom(col);
+				ReleaseCom(svc);
+				ReleaseCom(loc);
+			}
+		}
+	}
+
+	private static void ReleaseCom(object? obj)
+	{
+		if (obj != null && Marshal.IsComObject(obj))
+		{
+			Marshal.ReleaseComObject(obj);
+		}
+	}
+
+	private static DiskInfo? ReadDisk()
+	{
+		lock (DiskGate)
+		{
+			long now = Environment.TickCount64;
+			if (_diskTick != 0 && now - _diskTick < 5000L && _cachedDisk != null)
+			{
+				return _cachedDisk;
+			}
+			_diskTick = now;
+			try
+			{
+				string root = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+				DriveInfo di = new DriveInfo(root);
+				if (di.IsReady && di.TotalSize > 0)
+				{
+					double totalGb = (double)di.TotalSize / 1073741824.0;
+					double usedGb = (double)(di.TotalSize - di.AvailableFreeSpace) / 1073741824.0;
+					double pct = Math.Clamp(usedGb / totalGb * 100.0, 0.0, 100.0);
+					_cachedDisk = new DiskInfo(di.Name.TrimEnd('\\'), usedGb, totalGb, pct);
+				}
+			}
+			catch (Exception)
+			{
+			}
+			return _cachedDisk;
+		}
 	}
 
 	private static double ReadCpu()

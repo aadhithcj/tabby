@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -32,6 +32,24 @@ public sealed class WifiPanel : Flyout
 
 	private readonly RotateTransform _spin = new RotateTransform();
 
+	private static readonly object CacheGate = new object();
+
+	private static WiFiAdapter? _cachedAdapter;
+
+	private static bool _hasCache;
+
+	private static bool? _cachedWifiOn;
+
+	private static bool _cachedConnected;
+
+	private static bool _cachedInternet;
+
+	private static string? _cachedName;
+
+	private static List<WiFiAvailableNetwork> _cachedNetworks = new List<WiFiAvailableNetwork>();
+
+	private static DateTime _lastScanUtc = DateTime.MinValue;
+
 	private bool _updating;
 
 	private bool _busy;
@@ -39,6 +57,24 @@ public sealed class WifiPanel : Flyout
 	private WiFiAdapter? _adapter;
 
 	private string? _expanded;
+
+	private bool _hasShown;
+
+	private bool? _shownWifiOn;
+
+	private bool _shownConnected;
+
+	private bool _shownInternet;
+
+	private string? _shownName;
+
+	private string _shownNetworkSig = "";
+
+	private string? _shownExpanded;
+
+	private bool _shownBlocked;
+
+	private bool _shownOptOut;
 
 	public WifiPanel()
 		: base(344.0)
@@ -50,7 +86,7 @@ public sealed class WifiPanel : Flyout
 			if (!_updating)
 			{
 				await QuickActions.SetRadio("wifi", on);
-				await Load(on);
+				await Load(on, forceRefit: true);
 			}
 		});
 		AutomationProperties.SetName(_switch, "Wi-Fi");
@@ -82,17 +118,17 @@ public sealed class WifiPanel : Flyout
 		};
 		border.Press(() =>
 		{
-			Load(scan: true);
+			_ = Load(scan: true, forceRefit: true);
 		}, 1.1, 0.9, border);
 		Grid.SetColumn(border, 1);
 		grid.Children.Add(border);
 		stackPanel.Children.Add(grid);
-		stackPanel.Children.Add(new ScrollViewer
+		stackPanel.Children.Add(Ui.SmoothScroll(new ScrollViewer
 		{
 			Content = _list,
 			MaxHeight = 300.0,
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-		});
+		}));
 		stackPanel.Children.Add(PanelParts.Link("Network & internet settings", () =>
 		{
 			Dismiss();
@@ -101,62 +137,134 @@ public sealed class WifiPanel : Flyout
 		Card.Child = stackPanel;
 	}
 
-	protected override void OnOpening()
+	public static void Warm(bool scanEnabled = true)
 	{
-		Load(scan: true);
+		_ = WarmAsync(scanEnabled);
 	}
 
-	private async Task Load(bool scan)
+	private static async Task WarmAsync(bool scanEnabled)
 	{
-		(bool?, bool, bool?, string) tuple = await SystemState.ReadRadiosAsync();
-		bool? item = tuple.Item1;
-		bool item2 = tuple.Item2;
-		string name = tuple.Item4;
-		_updating = true;
-		_switch.IsChecked = item == true;
-		_switch.IsEnabled = item.HasValue;
-		_updating = false;
-		PanelParts.PaintBadge(_badge, item == true);
-		TextBlock status = _status;
-		string text;
-		if (item.HasValue)
+		try
 		{
-			if (item == false)
+			(bool? wifiOn, bool connected, bool? _, string name) = await SystemState.ReadRadiosAsync();
+			bool internet = false;
+			if (wifiOn == true && connected)
 			{
-				text = "Off";
+				internet = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
 			}
-			else
+			List<WiFiAvailableNetwork> networks = new List<WiFiAvailableNetwork>();
+			WiFiAdapter? adapter = _cachedAdapter;
+			if (scanEnabled && wifiOn == true)
 			{
-				text = (item2 ? ("Connected" + ((name == null) ? "" : (" · " + name))) : "Not connected");
+				try
+				{
+					if (await WiFiAdapter.RequestAccessAsync() == WiFiAccessStatus.Allowed)
+					{
+						adapter ??= (await WiFiAdapter.FindAllAdaptersAsync()).FirstOrDefault();
+						if ((object)adapter != null)
+						{
+							networks = SnapshotNetworks(adapter, name);
+							if (networks.Count == 0)
+							{
+								await adapter.ScanAsync();
+								networks = SnapshotNetworks(adapter, name);
+							}
+						}
+					}
+				}
+				catch
+				{
+				}
+			}
+			lock (CacheGate)
+			{
+				_cachedAdapter = adapter;
+				_cachedWifiOn = wifiOn;
+				_cachedConnected = connected;
+				_cachedInternet = internet;
+				_cachedName = name;
+				_cachedNetworks = networks;
+				_hasCache = true;
+				_lastScanUtc = DateTime.UtcNow;
 			}
 		}
-		else
+		catch
 		{
-			text = "No Wi-Fi adapter";
 		}
-		status.Text = text;
-		RenderCurrent(((item == true) & item2) ? name : null);
-		if (item != true)
+	}
+
+	private static List<WiFiAvailableNetwork> SnapshotNetworks(WiFiAdapter adapter, string? connectedName)
+	{
+		return (from n in adapter.NetworkReport.AvailableNetworks
+			where !string.IsNullOrWhiteSpace(n.Ssid) && n.Ssid != connectedName
+			group n by n.Ssid into g
+			select g.OrderByDescending((WiFiAvailableNetwork n) => n.SignalBars).First() into n
+			orderby n.SignalBars descending, n.Ssid
+			select n).Take(8).ToList();
+	}
+
+	private static string BuildSignature(List<WiFiAvailableNetwork> networks)
+	{
+		if (networks.Count == 0)
 		{
-			_list.Children.Clear();
-			_list.Children.Add(PanelParts.Note((!item.HasValue) ? "This PC has no Wi-Fi." : "Turn on Wi-Fi to see networks."));
+			return "";
+		}
+		return string.Join("|", networks.Select((WiFiAvailableNetwork n) => $"{n.Ssid}:{(int)n.SignalBars}:{(int)n.SecuritySettings.NetworkAuthenticationType}"));
+	}
+
+	protected override void OnOpening()
+	{
+		bool hasCache;
+		bool? wifiOn;
+		bool connected;
+		bool internet;
+		string? name;
+		List<WiFiAvailableNetwork> networks;
+		DateTime lastScanUtc;
+		WiFiAdapter? adapter;
+		lock (CacheGate)
+		{
+			hasCache = _hasCache;
+			wifiOn = _cachedWifiOn;
+			connected = _cachedConnected;
+			internet = _cachedInternet;
+			name = _cachedName;
+			networks = new List<WiFiAvailableNetwork>(_cachedNetworks);
+			lastScanUtc = _lastScanUtc;
+			adapter = _cachedAdapter;
+		}
+		if ((object)_adapter == null && (object)adapter != null)
+		{
+			_adapter = adapter;
+		}
+		if (hasCache)
+		{
+			bool optOut = wifiOn == true && DockWindow.Current?.Settings is { WifiScan: false };
+			ApplyView(wifiOn, connected, internet, name, networks, blocked: false, optOut: optOut, refit: false);
+		}
+		bool stale = !hasCache || (DateTime.UtcNow - lastScanUtc).TotalSeconds > 12.0;
+		_ = Load(scan: stale, forceRefit: !hasCache);
+	}
+
+	private async Task Load(bool scan, bool forceRefit = false)
+	{
+		(bool? item, bool item2, bool? _, string name) = await SystemState.ReadRadiosAsync();
+		if (!IsOpen)
+		{
 			return;
 		}
-		DockSettings settings = DockWindow.Current?.Settings;
+		bool internet = item == true && item2 && NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
+		if (item != true)
+		{
+			UpdateCache(item, item2, internet, name, new List<WiFiAvailableNetwork>(), updateScanTime: false);
+			ApplyView(item, item2, internet, name, new List<WiFiAvailableNetwork>(), blocked: false, optOut: false, refit: true);
+			return;
+		}
+		DockSettings? settings = DockWindow.Current?.Settings;
 		if (settings != null && !settings.WifiScan)
 		{
-			_list.Children.Clear();
-			_list.Children.Add(PanelParts.Note("Windows asks for location access before apps can list nearby networks."));
-			_list.Children.Add(Pill("Show nearby networks", () =>
-			{
-				settings.WifiScan = true;
-				settings.Save();
-				Load(scan: true);
-			}, accent: true));
-			UIElementCollection children = _list.Children;
-			((FrameworkElement)children[children.Count - 1]).Margin = new Thickness(10.0, 0.0, 10.0, 8.0);
-			UIElementCollection children2 = _list.Children;
-			((FrameworkElement)children2[children2.Count - 1]).HorizontalAlignment = HorizontalAlignment.Left;
+			UpdateCache(item, item2, internet, name, new List<WiFiAvailableNetwork>(), updateScanTime: false);
+			ApplyView(item, item2, internet, name, new List<WiFiAvailableNetwork>(), blocked: false, optOut: true, refit: true);
 			return;
 		}
 		try
@@ -165,30 +273,47 @@ public sealed class WifiPanel : Flyout
 			{
 				if (await WiFiAdapter.RequestAccessAsync() != WiFiAccessStatus.Allowed)
 				{
-					ShowBlocked();
+					if (IsOpen)
+					{
+						ApplyView(item, item2, internet, name, new List<WiFiAvailableNetwork>(), blocked: true, optOut: false, refit: true);
+					}
 					return;
 				}
 				_adapter = (await WiFiAdapter.FindAllAdaptersAsync()).FirstOrDefault();
 				if ((object)_adapter == null)
 				{
-					ShowBlocked();
+					if (IsOpen)
+					{
+						ApplyView(item, item2, internet, name, new List<WiFiAvailableNetwork>(), blocked: true, optOut: false, refit: true);
+					}
 					return;
 				}
 			}
-			RenderNetworks(name);
+			List<WiFiAvailableNetwork> networks = SnapshotNetworks(_adapter, name);
+			UpdateCache(item, item2, internet, name, networks, updateScanTime: false);
+			if (IsOpen)
+			{
+				ApplyView(item, item2, internet, name, networks, blocked: false, optOut: false, refit: forceRefit || _hasShown);
+			}
 			if (scan && !_busy)
 			{
 				_busy = true;
 				Spin(on: true);
 				await _adapter.ScanAsync();
-				RenderNetworks(name);
+				if (!IsOpen)
+				{
+					return;
+				}
+				List<WiFiAvailableNetwork> fresh = SnapshotNetworks(_adapter, name);
+				UpdateCache(item, item2, internet, name, fresh, updateScanTime: true);
+				ApplyView(item, item2, internet, name, fresh, blocked: false, optOut: false, refit: true);
 			}
 		}
 		catch (Exception)
 		{
-			if (_list.Children.Count == 0)
+			if (IsOpen && _list.Children.Count == 0)
 			{
-				ShowBlocked();
+				ApplyView(item, item2, internet, name, new List<WiFiAvailableNetwork>(), blocked: true, optOut: false, refit: true);
 			}
 		}
 		finally
@@ -198,10 +323,108 @@ public sealed class WifiPanel : Flyout
 		}
 	}
 
-	private void ShowBlocked()
+	private void UpdateCache(bool? wifiOn, bool connected, bool internet, string? name, List<WiFiAvailableNetwork> networks, bool updateScanTime)
 	{
+		lock (CacheGate)
+		{
+			_cachedAdapter = _adapter ?? _cachedAdapter;
+			_cachedWifiOn = wifiOn;
+			_cachedConnected = connected;
+			_cachedInternet = internet;
+			_cachedName = name;
+			_cachedNetworks = networks;
+			_hasCache = true;
+			if (updateScanTime)
+			{
+				_lastScanUtc = DateTime.UtcNow;
+			}
+		}
+	}
+
+	private void ApplyView(bool? wifiOn, bool connected, bool internet, string? name, List<WiFiAvailableNetwork> networks, bool blocked, bool optOut, bool refit)
+	{
+		_updating = true;
+		_switch.IsChecked = wifiOn == true;
+		_switch.IsEnabled = wifiOn.HasValue;
+		_updating = false;
+		PanelParts.PaintBadge(_badge, wifiOn == true);
+		string text;
+		if (wifiOn.HasValue)
+		{
+			if (wifiOn == false)
+			{
+				text = "Off";
+			}
+			else
+			{
+				text = (connected ? ("Connected" + ((name == null) ? "" : (" · " + name))) : "Not connected");
+			}
+		}
+		else
+		{
+			text = "No Wi-Fi adapter";
+		}
+		_status.Text = text;
+		string sig = BuildSignature(networks);
+		if (_hasShown && _shownWifiOn == wifiOn && _shownConnected == connected && _shownInternet == internet && _shownName == name && _shownNetworkSig == sig && _shownExpanded == _expanded && _shownBlocked == blocked && _shownOptOut == optOut)
+		{
+			return;
+		}
+		bool currentChanged = !_hasShown || _shownWifiOn != wifiOn || _shownConnected != connected || _shownInternet != internet || _shownName != name;
+		_hasShown = true;
+		_shownWifiOn = wifiOn;
+		_shownConnected = connected;
+		_shownInternet = internet;
+		_shownName = name;
+		_shownNetworkSig = sig;
+		_shownExpanded = _expanded;
+		_shownBlocked = blocked;
+		_shownOptOut = optOut;
+		if (currentChanged)
+		{
+			RenderCurrent(((wifiOn == true) && connected) ? name : null, internet);
+		}
 		_list.Children.Clear();
-		_list.Children.Add(PanelParts.Note("Windows didn't let Tabby scan for networks. Allow location access for desktop apps in Privacy settings to see nearby networks."));
+		if (wifiOn != true)
+		{
+			_list.Children.Add(PanelParts.Note((!wifiOn.HasValue) ? "This PC has no Wi-Fi." : "Turn on Wi-Fi to see networks."));
+		}
+		else if (optOut)
+		{
+			DockSettings? settings = DockWindow.Current?.Settings;
+			_list.Children.Add(PanelParts.Note("Windows asks for location access before apps can list nearby networks."));
+			Border allowBtn = Pill("Show nearby networks", () =>
+			{
+				if (settings != null)
+				{
+					settings.WifiScan = true;
+					settings.Save();
+				}
+				_ = Load(scan: true, forceRefit: true);
+			}, accent: true);
+			allowBtn.Margin = new Thickness(10.0, 0.0, 10.0, 8.0);
+			allowBtn.HorizontalAlignment = HorizontalAlignment.Left;
+			_list.Children.Add(allowBtn);
+		}
+		else if (blocked)
+		{
+			_list.Children.Add(PanelParts.Note("Windows didn't let Tabby scan for networks. Allow location access for desktop apps in Privacy settings to see nearby networks."));
+		}
+		else if (networks.Count == 0)
+		{
+			_list.Children.Add(PanelParts.Note(_busy ? "Looking for networks…" : "No other networks found."));
+		}
+		else
+		{
+			foreach (WiFiAvailableNetwork item in networks)
+			{
+				_list.Children.Add(NetworkRow(item));
+			}
+		}
+		if (refit)
+		{
+			Refit();
+		}
 	}
 
 	private void Spin(bool on)
@@ -219,7 +442,7 @@ public sealed class WifiPanel : Flyout
 		}
 	}
 
-	private void RenderCurrent(string? name)
+	private void RenderCurrent(string? name, bool internet)
 	{
 		_current.Children.Clear();
 		if (name != null)
@@ -245,42 +468,17 @@ public sealed class WifiPanel : Flyout
 				VerticalAlignment = VerticalAlignment.Center
 			};
 			stackPanel.Children.Add(Ui.Label(name, 13.5, "Text", bold: true));
-			NetworkConnectivityLevel? networkConnectivityLevel = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel();
-			stackPanel.Children.Add(Ui.Label((networkConnectivityLevel == NetworkConnectivityLevel.InternetAccess) ? "Connected · Internet" : "Connected · No internet", 11.5, "TextFaint"));
+			stackPanel.Children.Add(Ui.Label(internet ? "Connected · Internet" : "Connected · No internet", 11.5, "TextFaint"));
 			Grid.SetColumn(stackPanel, 1);
 			grid.Children.Add(stackPanel);
 			Border element = Pill("Disconnect", () =>
 			{
 				_adapter?.Disconnect();
-				Load(scan: false);
+				_ = Load(scan: false, forceRefit: true);
 			});
 			Grid.SetColumn(element, 2);
 			grid.Children.Add(element);
 			_current.Children.Add(PanelParts.Card(grid));
-		}
-	}
-
-	private void RenderNetworks(string? connectedName)
-	{
-		if ((object)_adapter == null)
-		{
-			return;
-		}
-		List<WiFiAvailableNetwork> list = (from n in _adapter.NetworkReport.AvailableNetworks
-			where !string.IsNullOrWhiteSpace(n.Ssid) && n.Ssid != connectedName
-			group n by n.Ssid into g
-			select g.OrderByDescending((WiFiAvailableNetwork n) => n.SignalBars).First() into n
-			orderby n.SignalBars descending, n.Ssid
-			select n).Take(8).ToList();
-		_list.Children.Clear();
-		if (list.Count == 0)
-		{
-			_list.Children.Add(PanelParts.Note(_busy ? "Looking for networks…" : "No other networks found."));
-			return;
-		}
-		foreach (WiFiAvailableNetwork item in list)
-		{
-			_list.Children.Add(NetworkRow(item));
 		}
 	}
 
@@ -357,7 +555,7 @@ public sealed class WifiPanel : Flyout
 			if (wiFiConnectionResult2.ConnectionStatus == WiFiConnectionStatus.Success)
 			{
 				_expanded = null;
-				await Load(scan: false);
+				await Load(scan: false, forceRefit: true);
 				return;
 			}
 			WiFiConnectionStatus connectionStatus = wiFiConnectionResult2.ConnectionStatus;
@@ -376,6 +574,7 @@ public sealed class WifiPanel : Flyout
 				if (host.Children.Count == 1)
 				{
 					host.Children.Add(PasswordBox(n, host, status));
+					Refit();
 				}
 			}
 			else
