@@ -210,6 +210,8 @@ public sealed class DockWindow : Window
 
 	internal Win32.Rect Placed => _placed;
 
+	internal IReadOnlyList<WindowInfo> AllWindows => _allWindows;
+
 	internal RenderGuard? Guard { get; private set; }
 
 	public IDockLayout L
@@ -466,6 +468,7 @@ public sealed class DockWindow : Window
 		{
 			CheckFill();
 			CheckFullscreen();
+			_corner?.EnsureVisible(_steppedBack, Display, _placed, _barPx);
 		};
 		_safety.Start();
 		_wallpaperCheck.Tick += (object? _, EventArgs _) =>
@@ -1626,7 +1629,7 @@ public sealed class DockWindow : Window
 				TrayHost.SetBounds(reserved);
 			}
 		}
-		_corner?.SyncFullscreen(_steppedBack, Display, _placed, _barPx);
+		_corner?.EnsureVisible(_steppedBack, Display, _placed, _barPx);
 		RefreshWallpaper();
 	}
 
@@ -1820,7 +1823,7 @@ public sealed class DockWindow : Window
 			Show();
 			Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
 			Guard?.Repaint();
-			_corner?.SyncFullscreen(hidden: false, Display, _placed, _barPx);
+			_corner?.EnsureVisible(hidden: false, Display, _placed, _barPx);
 		}
 	}
 

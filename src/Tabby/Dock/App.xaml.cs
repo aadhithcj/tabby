@@ -174,6 +174,7 @@ public partial class App : Application
 		};
 		WinKey.Set(s.WinKeyOpensV);
 		ClipboardHistory.Start();
+		Notifications.Warm();
 		Todos.StartReminders();
 		WaterNudge.Start(s);
 		FocusTimer.Restore(s);

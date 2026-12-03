@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -683,6 +683,69 @@ public static class Ui
 	public static void Select(Border segmented, string option)
 	{
 		(segmented.Tag as Action<string>)?.Invoke(option);
+	}
+
+	public static ScrollViewer SmoothScroll(ScrollViewer viewer)
+	{
+		double target = viewer.VerticalOffset;
+		double current = target;
+		bool active = false;
+		TimeSpan lastTime = TimeSpan.Zero;
+
+		void Step(object? _, EventArgs e)
+		{
+			TimeSpan rt = ((RenderingEventArgs)e).RenderingTime;
+			double dt = (lastTime == TimeSpan.Zero ? 0.016 : Math.Clamp((rt - lastTime).TotalSeconds, 0.001, 0.05));
+			lastTime = rt;
+			target = Math.Clamp(target, 0.0, viewer.ScrollableHeight);
+			double diff = target - current;
+			if (Math.Abs(diff) <= 0.4)
+			{
+				current = target;
+				viewer.ScrollToVerticalOffset(current);
+				active = false;
+				lastTime = TimeSpan.Zero;
+				CompositionTarget.Rendering -= Step;
+				return;
+			}
+			current += diff * Math.Min(1.0, dt * 14.0);
+			viewer.ScrollToVerticalOffset(current);
+		}
+
+		viewer.PreviewMouseWheel += (_, e) =>
+		{
+			if (viewer.ScrollableHeight <= 0.5)
+			{
+				return;
+			}
+			e.Handled = true;
+			if (!active)
+			{
+				current = viewer.VerticalOffset;
+				target = current;
+			}
+			target = Math.Clamp(target - (double)e.Delta * 0.45, 0.0, viewer.ScrollableHeight);
+			if (!Motion.On)
+			{
+				viewer.ScrollToVerticalOffset(target);
+				return;
+			}
+			if (!active)
+			{
+				active = true;
+				lastTime = TimeSpan.Zero;
+				CompositionTarget.Rendering += Step;
+			}
+		};
+		viewer.Unloaded += (_, _) =>
+		{
+			if (active)
+			{
+				active = false;
+				CompositionTarget.Rendering -= Step;
+			}
+		};
+		return viewer;
 	}
 
 	public static TextBlock Section(string text)

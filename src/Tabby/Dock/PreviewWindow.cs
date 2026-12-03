@@ -63,6 +63,8 @@ public sealed class PreviewWindow : Window
 
 	private bool _animating;
 
+	private bool _openingFade;
+
 	private nint _hwnd;
 
 	private readonly DispatcherTimer _peekTimer = new DispatcherTimer
@@ -107,7 +109,7 @@ public sealed class PreviewWindow : Window
 		ShowInTaskbar = false;
 		ShowActivated = false;
 		Topmost = true;
-		Background = Brushes.Transparent;
+		Background = new SolidColorBrush(Color.FromRgb(14, 15, 18));
 		SizeToContent = SizeToContent.WidthAndHeight;
 		FontFamily = Ui.Body;
 		SetResourceReference(Control.FontWeightProperty, "PanelWeight");
@@ -172,7 +174,7 @@ public sealed class PreviewWindow : Window
 			_hwnd = new WindowInteropHelper(this).Handle;
 			Win32.AddExStyle(_hwnd, 134217856L, 0L);
 			Win32.ExcludeFromPeek(_hwnd);
-			Glass.Acrylic(this);
+			Glass.Dark(this);
 			RenderGuard.Attach(this, "preview", () => IsVisible);
 			HwndSource.FromHwnd(_hwnd)?.AddHook(delegate(nint h, int msg, nint w, nint l, ref bool handled)
 			{
@@ -464,12 +466,19 @@ public sealed class PreviewWindow : Window
 		if (Win32.GetWindowRect(_hwnd, out var rect3) & isVisible)
 		{
 			_fromX = rect3.Left;
+			int maxSlide = (int)Math.Round(36.0 * dpiScaleX);
+			int deltaX = _toX - _fromX;
+			if (Math.Abs(deltaX) > maxSlide)
+			{
+				_fromX = _toX - Math.Sign(deltaX) * maxSlide;
+			}
+			_fromY = _toY;
 		}
 		else
 		{
 			_fromX = _toX;
+			_fromY = (Motion.On ? (_toY + (int)Math.Round(6.0 * dpiScaleX)) : _toY);
 		}
-		_fromY = _toY;
 		foreach (var (windowInfo, border3) in list)
 		{
 			if (windowInfo.Minimized && !Win32.IsWindow(windowInfo.Handle))
@@ -489,14 +498,31 @@ public sealed class PreviewWindow : Window
 				_thumbs.Add((thumbnail, border3));
 			}
 		}
-		if (!Motion.On || !isVisible)
+		if (!Motion.On)
 		{
 			_fromX = _toX;
 			_fromY = _toY;
+			_openingFade = false;
+			_row.BeginAnimation(UIElement.OpacityProperty, null);
+			_row.Opacity = 1.0;
+			UpdateThumbs(byte.MaxValue);
+			Move(_toX, _toY);
+			Stop();
+			return;
 		}
-		UpdateThumbs(byte.MaxValue);
+		_openingFade = !isVisible;
+		if (_openingFade)
+		{
+			Motion.To(_row, UIElement.OpacityProperty, 1.0, 220.0, Motion.Out, null, 0.15);
+		}
+		else
+		{
+			_row.BeginAnimation(UIElement.OpacityProperty, null);
+			_row.Opacity = 1.0;
+		}
+		UpdateThumbs(_openingFade ? (byte)45 : byte.MaxValue);
 		Move(_fromX, _fromY);
-		if (_fromX != _toX)
+		if (_fromX != _toX || _fromY != _toY || _openingFade)
 		{
 			_clock.Restart();
 			if (!_animating)
@@ -513,12 +539,17 @@ public sealed class PreviewWindow : Window
 
 	private void Tick(object? sender, EventArgs e)
 	{
-		double num = Math.Min(1.0, _clock.Elapsed.TotalMilliseconds / 187.00000000000003);
+		double duration = (_openingFade ? 140.0 : 190.0);
+		double num = Math.Min(1.0, _clock.Elapsed.TotalMilliseconds / duration);
 		double num2 = _ease.Ease(num);
-		Move((int)Math.Round((double)_fromX + (double)(_toX - _fromX) * num2), _toY);
-		UpdateThumbs(byte.MaxValue);
+		int x = (int)Math.Round((double)_fromX + (double)(_toX - _fromX) * num2);
+		int y = (int)Math.Round((double)_fromY + (double)(_toY - _fromY) * num2);
+		byte alpha = (_openingFade ? (byte)Math.Clamp((int)Math.Round(45.0 + 210.0 * num2), 0, 255) : byte.MaxValue);
+		Move(x, y);
+		UpdateThumbs(alpha);
 		if (num >= 1.0)
 		{
+			_openingFade = false;
 			Stop();
 		}
 	}

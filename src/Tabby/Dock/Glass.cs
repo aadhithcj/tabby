@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -48,7 +48,7 @@ internal static class Glass
 
 	public static void Acrylic(Window window, bool rounded = true)
 	{
-		nint num = Prepare(window, rounded);
+		nint num = Prepare(window, rounded, Colors.Transparent);
 		if (num != 0)
 		{
 			int value = 3;
@@ -59,7 +59,40 @@ internal static class Glass
 		}
 	}
 
+	public static void AcrylicDark(Window window, bool rounded = true)
+	{
+		Color dark = Color.FromRgb(14, 15, 18);
+		nint num = Prepare(window, rounded, dark);
+		if (num != 0)
+		{
+			int value = 3;
+			if (Win32.DwmSetWindowAttribute(num, 38, ref value, 4) != 0)
+			{
+				SetAccent(num, 4, 3423473426u);
+			}
+		}
+	}
+
+	// Opaque dark surface, no system backdrop. The acrylic tint settles a
+	// frame or two after the window appears, which shows as a light flash.
+	public static void Dark(Window window, bool rounded = true)
+	{
+		Color dark = Color.FromRgb(14, 15, 18);
+		nint num = Prepare(window, rounded, dark, extendFrame: false);
+		if (num != 0)
+		{
+			int value = 1;
+			Win32.DwmSetWindowAttribute(num, 38, ref value, 4);
+			SetAccent(num, 0);
+		}
+	}
+
 	private static nint Prepare(Window window, bool rounded)
+	{
+		return Prepare(window, rounded, Colors.Transparent);
+	}
+
+	private static nint Prepare(Window window, bool rounded, Color bgColor, bool extendFrame = true)
 	{
 		nint handle = new WindowInteropHelper(window).Handle;
 		if (handle == 0)
@@ -69,7 +102,7 @@ internal static class Glass
 		HwndTarget hwndTarget = HwndSource.FromHwnd(handle)?.CompositionTarget;
 		if (hwndTarget != null)
 		{
-			hwndTarget.BackgroundColor = Colors.Transparent;
+			hwndTarget.BackgroundColor = bgColor;
 		}
 		int value = 1;
 		Win32.DwmSetWindowAttribute(handle, 20, ref value, 4);
@@ -77,14 +110,17 @@ internal static class Glass
 		Win32.DwmSetWindowAttribute(handle, 33, ref value2, 4);
 		int value3 = -2;
 		Win32.DwmSetWindowAttribute(handle, 34, ref value3, 4);
-		Win32.Margins margins = new Win32.Margins
+		if (extendFrame)
 		{
-			Left = -1,
-			Right = -1,
-			Top = -1,
-			Bottom = -1
-		};
-		Win32.DwmExtendFrameIntoClientArea(handle, ref margins);
+			Win32.Margins margins = new Win32.Margins
+			{
+				Left = -1,
+				Right = -1,
+				Top = -1,
+				Bottom = -1
+			};
+			Win32.DwmExtendFrameIntoClientArea(handle, ref margins);
+		}
 		return handle;
 	}
 

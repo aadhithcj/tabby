@@ -479,8 +479,8 @@ public class Flyout : Window
 		_host.Opacity = 0.0;
 		_scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
 		_scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-		double num3 = (SmoothOpen ? 6.0 : Math.Min(14.0, CardGap + 6.0));
-		double startScale = (SmoothOpen ? 0.97 : 0.92);
+		double num3 = (SmoothOpen ? 10.0 : Math.Min(14.0, CardGap + 6.0));
+		double startScale = (SmoothOpen ? 0.95 : 0.92);
 		_move.BeginAnimation(TranslateTransform.YProperty, null);
 		_move.Y = num3;
 		_scale.ScaleX = (_scale.ScaleY = startScale);
@@ -510,10 +510,11 @@ public class Flyout : Window
 		Perf.Mark("active");
 		int generation = _generation;
 		Snapshot(on: true);
-		var openEase = (SmoothOpen ? Motion.Out : Motion.Spring);
-		double openMs = (SmoothOpen ? 180.0 : 460.0);
-		double fromScale = (SmoothOpen ? 0.97 : 0.92);
-		Motion.To(_host, UIElement.OpacityProperty, 1.0, 130.0, Motion.Out, null, 0.0);
+		var openEase = (SmoothOpen ? Motion.Smooth : Motion.Spring);
+		double openMs = (SmoothOpen ? 340.0 : 460.0);
+		double fadeMs = (SmoothOpen ? 210.0 : 130.0);
+		double fromScale = (SmoothOpen ? 0.95 : 0.92);
+		Motion.To(_host, UIElement.OpacityProperty, 1.0, fadeMs, Motion.Out, null, 0.0);
 		Motion.To(_scale, ScaleTransform.ScaleXProperty, 1.0, openMs, openEase, null, fromScale);
 		Motion.To(_scale, ScaleTransform.ScaleYProperty, 1.0, openMs, openEase, null, fromScale);
 		Motion.To(_move, TranslateTransform.YProperty, 0.0, openMs, openEase, () =>

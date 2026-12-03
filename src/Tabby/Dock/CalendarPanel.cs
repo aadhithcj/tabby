@@ -34,6 +34,14 @@ public sealed class CalendarPanel : Flyout
 
 	private DateTime _month;
 
+	private DateTime _renderedMonth;
+
+	private DateTime _renderedDay;
+
+	private Notifications.AccessState? _shownState;
+
+	private List<Notifications.Item> _shownItems = new List<Notifications.Item>();
+
 	private bool _listening;
 
 	public CalendarPanel()
@@ -70,12 +78,12 @@ public sealed class CalendarPanel : Flyout
 		notifHeader.Children.Add(_clearNotifs);
 		stackPanel.Children.Add(notifHeader);
 
-		ScrollViewer notifScroll = new ScrollViewer
+		ScrollViewer notifScroll = Ui.SmoothScroll(new ScrollViewer
 		{
 			Content = _notifList,
 			MaxHeight = 190.0,
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-		};
+		});
 		stackPanel.Children.Add(notifScroll);
 
 		Border divider = Ui.Divider();
@@ -187,8 +195,18 @@ public sealed class CalendarPanel : Flyout
 		_weekday.Text = now.ToString("dddd", CultureInfo.CurrentCulture);
 		_bigDate.Text = now.ToString("d MMMM", CultureInfo.CurrentCulture);
 		_month = new DateTime(now.Year, now.Month, 1);
-		Render();
-		RefreshNotifications();
+		if (_renderedMonth != _month || _renderedDay != DateTime.Today)
+		{
+			Render();
+		}
+		if (Notifications.TryGetCached(out var cachedState, out var cachedItems))
+		{
+			ApplyNotifications(cachedState, cachedItems);
+		}
+		if (!Notifications.IsCacheFresh())
+		{
+			RefreshNotifications();
+		}
 	}
 
 	private async void RefreshNotifications()
@@ -198,6 +216,17 @@ public sealed class CalendarPanel : Flyout
 		{
 			return;
 		}
+		ApplyNotifications(state, items);
+	}
+
+	private void ApplyNotifications(Notifications.AccessState state, List<Notifications.Item> items)
+	{
+		if (_shownState == state && _shownItems.Count == items.Count && SameItems(_shownItems, items))
+		{
+			return;
+		}
+		_shownState = state;
+		_shownItems = new List<Notifications.Item>(items);
 		_notifList.Children.Clear();
 		if (state != Notifications.AccessState.Allowed)
 		{
@@ -308,7 +337,31 @@ public sealed class CalendarPanel : Flyout
 		Grid.SetColumn(dismiss, 1);
 		grid.Children.Add(dismiss);
 
-		return PanelParts.Card(grid);
+		Border card = PanelParts.Card(grid);
+		card.Cursor = Cursors.Hand;
+		card.MouseLeftButtonUp += (_, e) =>
+		{
+			if (!e.Handled)
+			{
+				e.Handled = true;
+				Notifications.OpenApp(item);
+				Notifications.Remove(id);
+				Dismiss();
+			}
+		};
+		return card;
+	}
+
+	private static bool SameItems(List<Notifications.Item> a, List<Notifications.Item> b)
+	{
+		for (int i = 0; i < a.Count; i++)
+		{
+			if (a[i].Id != b[i].Id || a[i].Title != b[i].Title || a[i].Body != b[i].Body)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static string FormatNotifTime(DateTime t)
@@ -339,6 +392,8 @@ public sealed class CalendarPanel : Flyout
 
 	private void Render()
 	{
+		_renderedMonth = _month;
+		_renderedDay = DateTime.Today;
 		_monthLabel.Text = _month.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
 		_days.Children.Clear();
 		int num = (_month.DayOfWeek - CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek + 7) % 7;
