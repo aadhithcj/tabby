@@ -1890,10 +1890,10 @@ public sealed class LauncherPanel : Flyout
 		{
 			SwapFooter(power: false);
 		}));
+		stackPanel3.Children.Add(PowerPill("\uf3b1", "Sign out", SystemState.SignOut));
 		stackPanel3.Children.Add(PowerPill("\ue708", "Sleep", SystemState.Sleep));
 		stackPanel3.Children.Add(PowerPill("\ue777", "Restart", SystemState.Restart));
 		stackPanel3.Children.Add(PowerPill("\ue7e8", "Shut down", SystemState.ShutDown));
-		stackPanel3.Children.Add(PowerPill("\uf3b1", "Sign out", SystemState.SignOut));
 		_footerPower.Children.Add(stackPanel3);
 		_footerPower.Visibility = Visibility.Collapsed;
 		grid.Children.Add(_footerPower);
