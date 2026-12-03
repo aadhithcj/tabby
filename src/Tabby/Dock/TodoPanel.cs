@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -71,12 +71,12 @@ public sealed class TodoPanel : Flyout
 
 	private static readonly (string Name, string Hex)[] WallColors = new (string, string)[6]
 	{
-		("Midnight", "#1B2340"),
-		("Slate", "#353C48"),
-		("Ocean", "#16466E"),
-		("Forest", "#1D4A37"),
-		("Wine", "#561D2C"),
-		("Sand", "#6E5638")
+		("Abyssal", "#142038"),
+		("Basalt", "#272B36"),
+		("Lagoon", "#0E425E"),
+		("Canopy", "#143D2F"),
+		("Garnet", "#4D1A2B"),
+		("Ochre", "#5E462B")
 	};
 
 	private readonly WrapPanel _tags = new WrapPanel();
@@ -600,7 +600,7 @@ public sealed class TodoPanel : Flyout
 		string[] names = Scenes.Names;
 		foreach (string text2 in names)
 		{
-			if (text2 != "Synthwave" || ThemeManager.ActiveLook?.Name == text2)
+			if (text2 != "Mirage" || ThemeManager.ActiveLook?.Name == text2)
 			{
 				_wallGrid.Children.Add(Thumb("scene:" + text2, text2, Scenes.Fill(text2)));
 			}

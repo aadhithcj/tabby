@@ -1,14 +1,14 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace Tabby.Dock;
 
 public sealed class SavedLook
 {
-	public string Theme { get; set; } = "Graphite";
+	public string Theme { get; set; } = "Basalt";
 
-	public string CustomColor { get; set; } = "#2B3350";
+	public string CustomColor { get; set; } = "#22304A";
 
-	public string Accent { get; set; } = "#8B7CFF";
+	public string Accent { get; set; } = "#2EE6C5";
 
 	public double Tint { get; set; } = 0.72;
 

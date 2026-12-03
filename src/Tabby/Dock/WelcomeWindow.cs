@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Automation;
@@ -447,7 +447,7 @@ public sealed class WelcomeWindow : Window
 		{
 			Children = 
 			{
-				(UIElement)Feature("\ue721", "#8B7CFF", "Find anything, fast", text + " and type: apps, files, settings, open windows, even quick sums."),
+				(UIElement)Feature("\ue721", "#2EE6C5", "Find anything, fast", text + " and type: apps, files, settings, open windows, even quick sums."),
 				(UIElement)Feature("\ue7c4", "#5EC8F2", "Every window at a glance", "Rest on an app to peek at its windows. Pin one on top, or flip through them with the wheel."),
 				(UIElement)Feature("\ueca5", "#FFB547", "Widgets that help", "Tasks, weather, music, focus and water reminders, right on your taskbar."),
 				(UIElement)Feature("\ue790", "#3DD9B3", "Truly yours", "Styles, colors and layouts, all changed live. Everything you set is kept.")
@@ -706,7 +706,7 @@ public sealed class WelcomeWindow : Window
 			Columns = 2,
 			Margin = new Thickness(-5.0, 0.0, -5.0, 0.0)
 		};
-		Add("\ue9d5", "#8B7CFF", "To-do", "Tasks and reminders", (IDockLayout l) => l.ShowTodo, (IDockLayout l, bool v) =>
+		Add("\ue9d5", "#2EE6C5", "To-do", "Tasks and reminders", (IDockLayout l) => l.ShowTodo, (IDockLayout l, bool v) =>
 		{
 			l.ShowTodo = v;
 		});

@@ -37,11 +37,11 @@ public sealed class DockSettings : IDockLayout
 
 	public int Version { get; set; }
 
-	public string Theme { get; set; } = "Graphite";
+	public string Theme { get; set; } = "Basalt";
 
-	public string CustomColor { get; set; } = "#2B3350";
+	public string CustomColor { get; set; } = "#22304A";
 
-	public string Accent { get; set; } = "#8B7CFF";
+	public string Accent { get; set; } = "#2EE6C5";
 
 	public double Tint { get; set; } = 0.72;
 
@@ -345,6 +345,24 @@ public sealed class DockSettings : IDockLayout
 			dockSettings.Version = 9;
 			dockSettings.Save();
 		}
+		if (dockSettings.Version < 10)
+		{
+			dockSettings.Theme = ThemeManager.MapLegacyGlass(dockSettings.Theme);
+			if (dockSettings.Look.Length > 0)
+			{
+				dockSettings.Look = Looks.MapLegacyName(dockSettings.Look);
+			}
+			if (string.Equals(dockSettings.Accent, "#8B7CFF", StringComparison.OrdinalIgnoreCase))
+			{
+				dockSettings.Accent = "#2EE6C5";
+			}
+			if (string.Equals(dockSettings.CustomColor, "#2B3350", StringComparison.OrdinalIgnoreCase))
+			{
+				dockSettings.CustomColor = "#22304A";
+			}
+			dockSettings.Version = 10;
+			dockSettings.Save();
+		}
 		dockSettings.TogglesMore ??= new List<string>();
 		dockSettings.TogglesMore = dockSettings.TogglesMore.Where(id => !dockSettings.Toggles.Contains(id)).Distinct().ToList();
 		dockSettings.Usage = new Dictionary<string, AppUsage>(dockSettings.Usage, StringComparer.OrdinalIgnoreCase);
@@ -642,7 +660,7 @@ public sealed class DockSettings : IDockLayout
 		span[5] = "clipboard";
 		span[6] = "dark";
 		span[7] = "lock";
-		Version = 9;
+		Version = 10;
 		Toggles = list;
 		TogglesMore = new List<string> { "stats", "dnd", "nightlight", "vpn", "hotspot", "project", "gamemode", "snip" };
 		PowerRulesEnabled = true;

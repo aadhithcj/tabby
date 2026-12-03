@@ -1084,9 +1084,9 @@ public sealed class CustomizePanel : Flyout
 		WidgetCards = new HashSet<string> { "todo", "media", "focus", "weather", "stats", "water", "battery", "toggles", "tray", "clock", "gear" };
 		Styles = new DockStyle[3]
 		{
-			new DockStyle("Clean", "Just the icons", true, "Floating", "M", Bold: false),
-			new DockStyle("Glass", "Glass islands", false, "Floating", "M", Bold: false),
-			new DockStyle("Bold", "Full width, larger, bold", null, "Full", "L", Bold: true)
+			new DockStyle("Minimal", "Icons only, crisp lines", true, "Floating", "M", Bold: false),
+			new DockStyle("Glass", "Floating frosted islands", false, "Floating", "M", Bold: false),
+			new DockStyle("Edge", "Full-width taskbar, bold type", null, "Full", "L", Bold: true)
 		};
 		Tries = new string[8] { "Width", "Accent", "Panel text", "Blur", "Start with Windows", "Weather", "Icon size", "Screens" };
 		Synonyms = new Dictionary<string, string>

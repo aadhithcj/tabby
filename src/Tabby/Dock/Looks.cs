@@ -7,27 +7,27 @@ public static class Looks
 {
 	public static readonly Look[] List = new Look[8]
 	{
-		new Look("Samurai", "Black steel, crimson edge", "#140809", "#040203", "#E11D2E", Diagonal: false, "#E5263B", 0.86, Blur: true, Colorful: false, "#FF2A3D", new string[4] { "#E0384F", "#6E0A1A", "#FF5A6E", "#A8102A" }, All("#9E1B2F", ("logo", ""), ("clock", "#E11D2E"))),
-		new Look("Arctic", "Glacier glass, polar light", "#13283D", "#07111C", "#9BE7FF", Diagonal: true, "#8FD8FF", 0.62, Blur: true, Colorful: false, "#9BE7FF", new string[4] { "#5FB8E6", "#173F66", "#7FD3F7", "#2B7DB8" }, All("#6FB8E0", ("logo", "#DDF4FF"), ("clock", "#DDF4FF"), ("todo", "#DDF4FF"))),
-		new Look("Forest", "Moss, pine and gold", "#14261B", "#06100A", "#E3B341", Diagonal: false, "#E3B341", 0.8, Blur: true, Colorful: false, "#F2C14E", new string[4] { "#3FAF85", "#0F4A36", "#5CCB9C", "#1F7A58" }, All("#4E7A3A", ("logo", "#E3B341"), ("clock", "#E3B341"), ("water", "#2E8B6A"))),
-		new Look("Synthwave", "Neon sunset, 1984", "#2A0E4A", "#10041C", "#FF4FD8", Diagonal: true, "#FF4FD8", 0.82, Blur: true, Colorful: true, "#2DE2E6", new string[4] { "#2DE2E6", "#3B1A8F", "#FF7AE6", "#8A2BE2" }, new Dictionary<string, string>
+		new Look("Vesper", "Dusk silhouette, coral glow", "#1C0D14", "#080408", "#FF7A59", Diagonal: true, "#FF7A59", 0.84, Blur: true, Colorful: false, "#FF8C66", new string[4] { "#FF7A59", "#6E1D2A", "#FFA07A", "#9E2A3B" }, All("#8C3240", ("logo", "#FF7A59"), ("clock", "#FF7A59"))),
+		new Look("Fjord", "Nordic cliffs, glacier mist", "#0D2430", "#051018", "#2EE6C5", Diagonal: true, "#2EE6C5", 0.68, Blur: true, Colorful: false, "#5CEEE0", new string[4] { "#2EE6C5", "#0E4A5C", "#78F5DE", "#1C7A8C" }, All("#246E7D", ("logo", "#2EE6C5"), ("clock", "#B8FBF0"), ("todo", "#B8FBF0"))),
+		new Look("Canopy", "Emerald ridges, fern haze", "#0E241C", "#05100C", "#34D399", Diagonal: false, "#34D399", 0.8, Blur: true, Colorful: false, "#6EE7B7", new string[4] { "#34D399", "#0C4A34", "#6EE7B7", "#197A56" }, All("#2E6B52", ("logo", "#34D399"), ("clock", "#34D399"), ("water", "#2BA882"))),
+		new Look("Mirage", "Prism arc, electric night", "#170F38", "#070414", "#4CC3FF", Diagonal: true, "#4CC3FF", 0.82, Blur: true, Colorful: true, "#4CC3FF", new string[4] { "#4CC3FF", "#3A1F8A", "#9B7BFF", "#1978C8" }, new Dictionary<string, string>
 		{
-			["logo"] = "#FF4FD8",
-			["apps"] = "#7B2FF7",
-			["todo"] = "#FF7A3D",
-			["water"] = "#2DE2E6",
-			["battery"] = "#2DE2E6",
-			["tray"] = "#7B2FF7",
-			["toggles"] = "#7B2FF7",
-			["clock"] = "#FF4FD8"
+			["logo"] = "#4CC3FF",
+			["apps"] = "#7C8CFF",
+			["todo"] = "#F472B6",
+			["water"] = "#2EE6C5",
+			["battery"] = "#34D399",
+			["tray"] = "#7C8CFF",
+			["toggles"] = "#4CC3FF",
+			["clock"] = "#F472B6"
 		}),
-		new Look("Mono", "Pure black, pure white", "#0B0B0C", "#000000", "#FFFFFF", Diagonal: false, "#F2F2F2", 0.9, Blur: true, Colorful: false, "#FFFFFF", new string[4] { "#8C8C8C", "#262626", "#B4B4B4", "#4A4A4A" }, new Dictionary<string, string>()),
-		new Look("Sakura", "Night blossoms", "#26121F", "#0D060B", "#FFB7D5", Diagonal: true, "#FF8FC0", 0.78, Blur: true, Colorful: false, "#FF8FC0", new string[4] { "#E07AAE", "#6A1F47", "#F59AC6", "#B04880" }, All("#B05C8A", ("logo", "#FF8FC0"), ("clock", "#FF8FC0"))),
-		new Look("Dune", "Desert at dusk", "#2C1A10", "#120A05", "#F0A35E", Diagonal: true, "#F0A35E", 0.8, Blur: true, Colorful: false, "#FFB867", new string[4] { "#2FB8B0", "#0B4F59", "#4FD6CC", "#17808A" }, All("#C2673C", ("logo", "#E8C07D"), ("clock", "#E8C07D"), ("water", "#2FA8A2"))),
-		new Look("Abyss", "Deep sea under the moon", "#0A1E33", "#020910", "#3FA9F5", Diagonal: false, "#3FA9F5", 0.82, Blur: true, Colorful: false, "#5CE1E6", new string[4] { "#3F8FD8", "#0A2F5A", "#62B2F0", "#1B5E9E" }, All("#1F6FB2", ("logo", "#3FA9F5"), ("clock", "#3FA9F5")))
+		new Look("Slate", "Monochrome studio ink", "#101216", "#040506", "#E2E8F0", Diagonal: false, "#E2E8F0", 0.88, Blur: true, Colorful: false, "#F8FAFC", new string[4] { "#94A3B8", "#1E293B", "#CBD5E1", "#475569" }, new Dictionary<string, string>()),
+		new Look("Camellia", "Lantern dusk, rose haze", "#2A1220", "#0E050B", "#F472B6", Diagonal: true, "#F472B6", 0.78, Blur: true, Colorful: false, "#FF9ECA", new string[4] { "#F472B6", "#6A1E46", "#F9A8D4", "#A83B73" }, All("#9E4B78", ("logo", "#F472B6"), ("clock", "#F9A8D4"))),
+		new Look("Canyon", "Redrock arches, starlight", "#2B1810", "#100805", "#FBBF24", Diagonal: true, "#FBBF24", 0.8, Blur: true, Colorful: false, "#FCD34D", new string[4] { "#F59E0B", "#6B2D14", "#FCD34D", "#A84A24" }, All("#A85B32", ("logo", "#FBBF24"), ("clock", "#FDE68A"), ("water", "#2FA8A2"))),
+		new Look("Trench", "Deep Pacific bioluminescence", "#071B2E", "#020810", "#38BDF8", Diagonal: false, "#38BDF8", 0.84, Blur: true, Colorful: false, "#7DD3FC", new string[4] { "#38BDF8", "#0A365C", "#7DD3FC", "#155E94" }, All("#1A5A8C", ("logo", "#38BDF8"), ("clock", "#7DD3FC")))
 	};
 
-	public static readonly string[] DefaultWater = new string[4] { "#5A8DF0", "#2447A8", "#5EC8F2", "#2A7FD8" };
+	public static readonly string[] DefaultWater = new string[4] { "#38BDF8", "#0F4C81", "#6EE7B7", "#0EA5E9" };
 
 	private static Dictionary<string, string> All(string color, params (string Id, string Color)[] except)
 	{
@@ -40,16 +40,31 @@ public static class Looks
 		for (int i = 0; i < except.Length; i++)
 		{
 			(string Id, string Color) tuple = except[i];
-			string item = tuple.Id;
-			string item2 = tuple.Color;
-			dictionary[item] = item2;
+			dictionary[tuple.Id] = tuple.Color;
 		}
 		return dictionary;
 	}
 
+	public static string MapLegacyName(string? name)
+	{
+		return name switch
+		{
+			"Samurai" => "Vesper",
+			"Arctic" => "Fjord",
+			"Forest" => "Canopy",
+			"Synthwave" => "Mirage",
+			"Mono" => "Slate",
+			"Sakura" => "Camellia",
+			"Dune" => "Canyon",
+			"Abyss" => "Trench",
+			_ => name ?? "",
+		};
+	}
+
 	public static Look? Find(string? name)
 	{
-		return List.FirstOrDefault((Look l) => l.Name == name);
+		string mapped = MapLegacyName(name);
+		return List.FirstOrDefault((Look l) => l.Name == mapped);
 	}
 
 	public static void Apply(DockSettings s, Look look)
@@ -80,7 +95,7 @@ public static class Looks
 			Restore(s);
 			return true;
 		}
-		Look look = Find(name);
+		Look? look = Find(name);
 		if ((object)look == null || (s.Look == look.Name && !s.LookEdited))
 		{
 			return false;
@@ -93,7 +108,7 @@ public static class Looks
 	{
 		if (s.Look.Length > 0)
 		{
-			SavedLook yours = s.Yours;
+			SavedLook? yours = s.Yours;
 			if (yours != null)
 			{
 				s.Theme = yours.Theme;
@@ -122,8 +137,8 @@ public static class Looks
 		s.Blur = y.Blur;
 		s.ColorfulToggles = y.Colorful;
 		s.IslandTints = new Dictionary<string, string>(y.Islands);
-		s.Look = look;
-		s.LookEdited = (look.Length > 0) & edited;
+		s.Look = MapLegacyName(look);
+		s.LookEdited = edited;
 	}
 
 	public static SavedLook Snapshot(DockSettings s)

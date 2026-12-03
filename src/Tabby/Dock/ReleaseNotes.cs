@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows.Threading;
 
@@ -14,7 +14,7 @@ public static class ReleaseNotes
 	{
 		new Release("0.1.8", "Tabby is your own taskbar: glassy, quick, and ready for new tricks.", new Highlight[3]
 		{
-			new Highlight("\ue721", "#8B7CFF", "Everything in one search", "Apps, files, folders, settings, open windows, sums and quick commands, all from the Windows key."),
+			new Highlight("\ue721", "#2EE6C5", "Everything in one search", "Apps, files, folders, settings, open windows, sums and quick commands, all from the Windows key."),
 			new Highlight("\ue8a1", "#5EC8F2", "A dock that fits you", "Glass, looks, widgets and per-screen layouts, now running as Tabby with its own settings."),
 			new Highlight("\ue771", "#3DD9B3", "Room to grow", "The source is yours, so new islands and tools can be added without waiting for an update.")
 		}, new string[2] { "Tabby keeps its own settings in %LOCALAPPDATA%\\Tabby.", "Every setting lives on this PC and nowhere else." })

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -11,24 +11,24 @@ public static class ThemeManager
 {
 	public static readonly ThemePreset[] Presets = new ThemePreset[9]
 	{
-		new ThemePreset("Graphite", "#1B1C22", "#0E0F13", "#3FD0C9", Diagonal: false),
-		new ThemePreset("Midnight", "#121B36", "#080D1C", "#5AA9FF", Diagonal: false),
-		new ThemePreset("Aurora", "#2C1F60", "#0D3A44", "#43E3C5", Diagonal: true),
-		new ThemePreset("Ember", "#3C1D16", "#160D12", "#FF9F5A", Diagonal: true),
-		new ThemePreset("Forest", "#152A20", "#0A1410", "#7EE0A1", Diagonal: false),
-		new ThemePreset("Obsidian", "#060607", "#000000", "#B8B8C8", Diagonal: false),
-		new ThemePreset("Blossom", "#B04A86", "#5C2248", "#FFA8D6", Diagonal: true),
-		new ThemePreset("Amethyst", "#7650C8", "#33206E", "#CDB6FF", Diagonal: true),
-		new ThemePreset("Sky", "#3A86C8", "#1A4272", "#A6DCFF", Diagonal: false)
+		new ThemePreset("Basalt", "#191B20", "#0D0E12", "#2EE6C5", Diagonal: false),
+		new ThemePreset("Cobalt", "#0F1C36", "#060D1E", "#4CC3FF", Diagonal: false),
+		new ThemePreset("Veridian", "#0E2723", "#051210", "#34E89E", Diagonal: true),
+		new ThemePreset("Terra", "#341C16", "#140B09", "#FF8C61", Diagonal: true),
+		new ThemePreset("Plum", "#2B1536", "#110718", "#E67EFF", Diagonal: true),
+		new ThemePreset("Pitch", "#070709", "#000000", "#A8B0C2", Diagonal: false),
+		new ThemePreset("Rosewood", "#3B1624", "#17080E", "#FF7096", Diagonal: true),
+		new ThemePreset("Indigo", "#22234C", "#0D0E26", "#8FA3FF", Diagonal: true),
+		new ThemePreset("Glacier", "#1E405E", "#0D2036", "#8AE0FF", Diagonal: false)
 	};
 
-	public static readonly string[] Accents = new string[8] { "#8B7CFF", "#5AA9FF", "#3FD0C9", "#4ADE80", "#FACC15", "#FB923C", "#F472B6", "#E5E7EB" };
+	public static readonly string[] Accents = new string[8] { "#2EE6C5", "#4CC3FF", "#7C8CFF", "#34D399", "#FBBF24", "#FF7A59", "#F472B6", "#E2E8F0" };
 
-	public static readonly string[] IslandColors = new string[8] { "", "#8B7CFF", "#5AA9FF", "#3FD0C9", "#4ADE80", "#FACC15", "#FB923C", "#F472B6" };
+	public static readonly string[] IslandColors = new string[8] { "", "#2EE6C5", "#4CC3FF", "#7C8CFF", "#34D399", "#FBBF24", "#FF7A59", "#F472B6" };
 
-	public const string DefaultCustom = "#2B3350";
+	public const string DefaultCustom = "#22304A";
 
-	public static readonly string[] CustomSwatches = new string[10] { "#000000", "#1E1F24", "#3A3D46", "#2B3350", "#1B2F5E", "#3B1F5C", "#5A1E36", "#1E4A3A", "#0F4C5C", "#5C3A1E" };
+	public static readonly string[] CustomSwatches = new string[10] { "#000000", "#17191E", "#2C303A", "#22304A", "#14304E", "#2D1C4A", "#4A182B", "#143E32", "#0E424D", "#4A2E1A" };
 
 	private static readonly Dictionary<string, string> Applied = new Dictionary<string, string>();
 
@@ -42,12 +42,30 @@ public static class ThemeManager
 
 	public static bool Minimal => MinimalFor(null);
 
+	public static string MapLegacyGlass(string? theme)
+	{
+		return theme switch
+		{
+			"Graphite" => "Basalt",
+			"Midnight" => "Cobalt",
+			"Aurora" => "Veridian",
+			"Ember" => "Terra",
+			"Forest" => "Veridian",
+			"Obsidian" => "Pitch",
+			"Blossom" => "Rosewood",
+			"Amethyst" => "Plum",
+			"Sky" => "Glacier",
+			_ => theme ?? "Basalt",
+		};
+	}
+
 	public static ThemePreset GlassFor(string theme, string customColor)
 	{
-		ThemePreset themePreset;
+		ThemePreset? themePreset;
 		if (!(theme == "Custom"))
 		{
-			themePreset = Presets.FirstOrDefault((ThemePreset p) => p.Name == theme);
+			string mapped = MapLegacyGlass(theme);
+			themePreset = Presets.FirstOrDefault((ThemePreset p) => p.Name == mapped);
 			if ((object)themePreset == null)
 			{
 				themePreset = Looks.Find(theme)?.Glass;
@@ -66,7 +84,7 @@ public static class ThemeManager
 
 	public static ThemePreset Custom(string hex)
 	{
-		Color c = TryHex(hex) ?? Hex("#2B3350");
+		Color c = TryHex(hex) ?? Hex("#22304A");
 		return new ThemePreset("Custom", ToHex(c), ToHex(Darken(c, 0.4)), ToHex(Lighten(c, 0.45)), Diagonal: false);
 	}
 
