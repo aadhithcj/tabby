@@ -22,6 +22,12 @@ public sealed class BluetoothPanel : Flyout
 
 	private readonly HashSet<string> _busy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+	private bool? _shownRadio;
+
+	private List<BluetoothBattery.DeviceItem> _shownDevices = new List<BluetoothBattery.DeviceItem>();
+
+	private bool _hasShown;
+
 	private bool _updating;
 
 	public BluetoothPanel()
@@ -60,31 +66,46 @@ public sealed class BluetoothPanel : Flyout
 
 	protected override void OnOpening()
 	{
-		Load();
+		if (BluetoothBattery.TryGetCached(out var cached, out var radio))
+		{
+			Apply(radio, cached, refit: false);
+		}
+		if (!BluetoothBattery.IsCacheFresh())
+		{
+			_ = Load();
+		}
 	}
 
 	private async Task Load()
 	{
-		bool? on = (await SystemState.ReadRadiosAsync()).Item3;
+		var (on, devices) = await BluetoothBattery.RefreshAsync();
+		if (!IsOpen)
+		{
+			return;
+		}
+		Apply(on, devices, refit: true);
+	}
+
+	private void Apply(bool? on, List<BluetoothBattery.DeviceItem> devices, bool refit)
+	{
 		_updating = true;
 		_switch.IsChecked = on == true;
 		_switch.IsEnabled = on.HasValue;
 		_updating = false;
 		PanelParts.PaintBadge(_badge, on == true);
-		if (!IsOpen)
+		if (_hasShown && _shownRadio == on && SameDevices(_shownDevices, devices) && _busy.Count == 0)
 		{
 			return;
 		}
+		_hasShown = true;
+		_shownRadio = on;
+		_shownDevices = new List<BluetoothBattery.DeviceItem>(devices);
 		_list.Children.Clear();
 		if (!on.HasValue)
 		{
 			_status.Text = "Not available";
 			_list.Children.Add(PanelParts.Note("This PC has no Bluetooth."));
-			return;
-		}
-		List<BluetoothBattery.DeviceItem> devices = await BluetoothBattery.ReadDevicesAsync();
-		if (!IsOpen)
-		{
+			if (refit) Refit();
 			return;
 		}
 		int num = devices.Count(d => d.Connected);
@@ -97,14 +118,30 @@ public sealed class BluetoothPanel : Flyout
 		if (devices.Count == 0)
 		{
 			_list.Children.Add(PanelParts.Note("No paired devices yet."));
-			Refit();
+			if (refit) Refit();
 			return;
 		}
 		foreach (BluetoothBattery.DeviceItem item in devices)
 		{
 			_list.Children.Add(DeviceRow(item, on == true));
 		}
-		Refit();
+		if (refit) Refit();
+	}
+
+	private static bool SameDevices(List<BluetoothBattery.DeviceItem> a, List<BluetoothBattery.DeviceItem> b)
+	{
+		if (a.Count != b.Count)
+		{
+			return false;
+		}
+		for (int i = 0; i < a.Count; i++)
+		{
+			if (a[i].Id != b[i].Id || a[i].Name != b[i].Name || a[i].Connected != b[i].Connected || a[i].BatteryPercent != b[i].BatteryPercent)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private FrameworkElement DeviceRow(BluetoothBattery.DeviceItem item, bool radioOn)
@@ -193,15 +230,17 @@ public sealed class BluetoothPanel : Flyout
 		}
 		action.Press(async () =>
 		{
-			if (!radioOn || !_busy.Add(item.Id))
+			if (!_busy.Add(item.Id))
 			{
 				return;
 			}
-			await Load();
+			_hasShown = false;
+			Apply(radioOn, _shownDevices, refit: false);
 			bool ok = connected
 				? await BluetoothBattery.TryDisconnectAsync(item)
 				: await BluetoothBattery.TryConnectAsync(item);
 			_busy.Remove(item.Id);
+			_hasShown = false;
 			if (!ok)
 			{
 				Dismiss();

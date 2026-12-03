@@ -794,7 +794,7 @@ public sealed class DockWindow : Window
 	{
 		foreach (DockWindow item in All.ToList())
 		{
-			bool want = item.L.ShowToggles && !item._stepAside.Contains("toggles") && item.Settings.Toggles.Count > 0;
+			bool want = item.L.ShowToggles && !item._stepAside.Contains("toggles") && (item.Settings.Toggles.Count > 0 || item.Settings.TogglesMore.Count > 0);
 			if ((item._toggles == null) == want)
 			{
 				item.Rebuild();
@@ -891,7 +891,7 @@ public sealed class DockWindow : Window
 					byId["tray"] = Register(new TrayIsland(metrics), "tray");
 				}
 				_toggles = null;
-				if (l.ShowToggles && Wants("toggles") && settings.Toggles.Count > 0)
+				if (l.ShowToggles && Wants("toggles") && (settings.Toggles.Count > 0 || settings.TogglesMore.Count > 0))
 				{
 					byId["toggles"] = (_toggles = Register(new TogglesIsland(settings, metrics), "toggles"));
 				}

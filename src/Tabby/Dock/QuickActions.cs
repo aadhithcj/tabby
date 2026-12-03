@@ -1,4 +1,4 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 using Windows.Devices.Radios;
 
 namespace Tabby.Dock;
@@ -30,6 +30,18 @@ public static class QuickActions
 			break;
 		case "settings":
 			SystemState.Open("ms-settings:");
+			break;
+		case "project":
+			SystemState.Project();
+			break;
+		case "nightlight":
+			SystemState.Open("ms-settings:nightlight");
+			break;
+		case "hdr":
+			SystemState.Open("ms-settings:display-advancedgraphics");
+			break;
+		case "rotation":
+			SystemState.Open("ms-settings:display");
 			break;
 		}
 	}

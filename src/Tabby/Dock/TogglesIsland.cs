@@ -16,7 +16,7 @@ namespace Tabby.Dock;
 
 public sealed class TogglesIsland : Border, IDisposable
 {
-	public static readonly ToggleDef[] All = new ToggleDef[11]
+	public static readonly ToggleDef[] All = new ToggleDef[20]
 	{
 		new ToggleDef("wifi", "Wi-Fi", "\ue701", "#4DA3FF", "ms-settings:network-wifi", IsAction: false),
 		new ToggleDef("ethernet", "Ethernet", "\ue839", "#38BDF8", "ms-settings:network-ethernet", IsAction: false),
@@ -24,7 +24,16 @@ public sealed class TogglesIsland : Border, IDisposable
 		new ToggleDef("volume", "Volume", "\ue767", "#3FD0C9", "ms-settings:sound", IsAction: false),
 		new ToggleDef("brightness", "Brightness", "\ue706", "#FBBF24", "ms-settings:display", IsAction: false),
 		new ToggleDef("clipboard", "Clipboard", "\ue77f", "#F59E0B", null, IsAction: false),
-		new ToggleDef("dark", "Dark mode", "\ue708", "#A78BFA", "ms-settings:colors", IsAction: false),
+		new ToggleDef("airplane", "Airplane mode", "\ue709", "#F59E0B", "ms-settings:network-airplanemode", IsAction: false),
+		new ToggleDef("vpn", "VPN", "\ue705", "#38BDF8", "ms-settings:network-vpn", IsAction: false),
+		new ToggleDef("hotspot", "Mobile hotspot", "\ue88a", "#34D399", "ms-settings:network-mobilehotspot", IsAction: false),
+		new ToggleDef("dnd", "Do not disturb", "\ue708", "#A78BFA", "ms-settings:quiethours", IsAction: false),
+		new ToggleDef("nightlight", "Night light", "\ue793", "#FB923C", "ms-settings:nightlight", IsAction: true),
+		new ToggleDef("project", "Project", "\uec6c", "#60A5FA", "ms-settings:display", IsAction: true),
+		new ToggleDef("rotation", "Rotation lock", "\ue7ad", "#94A3B8", "ms-settings:display", IsAction: true),
+		new ToggleDef("hdr", "HDR", "\ue9a1", "#F472B6", "ms-settings:display-advancedgraphics", IsAction: true),
+		new ToggleDef("gamemode", "Game mode", "\ue7fc", "#4ADE80", "ms-settings:gaming-gamemode", IsAction: false),
+		new ToggleDef("dark", "Dark mode", "\ue790", "#A78BFA", "ms-settings:colors", IsAction: false),
 		new ToggleDef("lock", "Lock screen", "\ue72e", "#D4D6E0", null, IsAction: true),
 		new ToggleDef("snip", "Screenshot", "\ue722", "#F472B6", null, IsAction: true),
 		new ToggleDef("files", "File Explorer", "\ue8b7", "#FACC15", null, IsAction: true),
@@ -42,6 +51,10 @@ public sealed class TogglesIsland : Border, IDisposable
 	};
 
 	private readonly Dictionary<string, RingButton> _rings = new Dictionary<string, RingButton>();
+
+	private readonly Dictionary<string, (bool On, bool Standby, string Glyph, string Status, object? Tip)> _states = new Dictionary<string, (bool, bool, string, string, object?)>(StringComparer.OrdinalIgnoreCase);
+
+	private readonly Border _moreBtn;
 
 	private IDisposable _audio;
 
@@ -73,6 +86,8 @@ public sealed class TogglesIsland : Border, IDisposable
 
 	private readonly HashSet<string> _switching = new HashSet<string>();
 
+	public event Action? StateChanged;
+
 	private Rectangle Apron()
 	{
 		return new Rectangle
@@ -86,15 +101,20 @@ public sealed class TogglesIsland : Border, IDisposable
 	{
 		_s = s;
 		_m = m;
+		_s.TogglesMore ??= new List<string>();
 		CornerRadius = new CornerRadius(m.Radius);
 		BorderThickness = new Thickness(1.0);
 		double left = Math.Max(1.0, (m.Island - m.Ring) / 2.0 + 1.0 - m.Gap / 2.0);
 		Padding = new Thickness(left, 0.0, left, 0.0);
 		Child = _panel;
+
+		_moreBtn = BuildMoreButton();
 		foreach (string toggle in _s.Toggles)
 		{
 			AddRing(toggle, -1, animate: false);
 		}
+		SyncMoreButton();
+
 		_hold.Tick += (object? _, EventArgs _) =>
 		{
 			HoldComplete();
@@ -119,10 +139,64 @@ public sealed class TogglesIsland : Border, IDisposable
 		};
 	}
 
+	private Border BuildMoreButton()
+	{
+		TextBlock chevron = Ui.Icon("\ue70e", Math.Max(9.5, Math.Round(_m.Ring * 0.36)), "TextDim");
+		chevron.HorizontalAlignment = HorizontalAlignment.Center;
+		chevron.VerticalAlignment = VerticalAlignment.Center;
+		Border pill = new Border
+		{
+			Width = Math.Round(_m.Ring * 0.72),
+			Height = _m.Ring,
+			CornerRadius = new CornerRadius(Math.Round(_m.Ring * 0.36)),
+			VerticalAlignment = VerticalAlignment.Center,
+			Child = chevron
+		}.Res(Border.BackgroundProperty, "Row");
+
+		Grid hit = new Grid
+		{
+			Width = Math.Round(_m.Ring * 0.78 + _m.Gap * 0.6),
+			Height = _m.Island - 2.0,
+			Background = Brushes.Transparent,
+			ToolTip = Ui.Tip("More toggles", "Overflow controls & quick settings")
+		};
+		if (_reach > 0.0)
+		{
+			hit.Children.Add(Apron());
+		}
+		hit.Children.Add(pill);
+
+		Border wrapper = new Border
+		{
+			VerticalAlignment = VerticalAlignment.Center,
+			Child = hit,
+			Margin = new Thickness(Math.Max(1.0, Math.Round(_m.Gap * 0.25)), 0.0, 0.0, 0.0)
+		};
+		wrapper.Press(() =>
+		{
+			Flyout.Toggle("toggles_more", wrapper, () => new TogglesOverflowPanel(_s, this));
+		}, 1.06, 0.92, pill, () =>
+		{
+			ShowMenu(null);
+		});
+		ToolTipService.SetInitialShowDelay(hit, 550);
+		return wrapper;
+	}
+
+	private void SyncMoreButton()
+	{
+		bool wantMore = (_s.TogglesMore ?? new List<string>()).Any(id => All.Any(d => d.Id == id));
+		_panel.Children.Remove(_moreBtn);
+		if (wantMore)
+		{
+			_panel.Children.Add(_moreBtn);
+		}
+	}
+
 	private RingButton? AddRing(string id, int index, bool animate)
 	{
-		ToggleDef def = All.FirstOrDefault((ToggleDef d) => d.Id == id);
-		if ((object)def == null || _rings.ContainsKey(id))
+		ToggleDef? def = All.FirstOrDefault((ToggleDef d) => d.Id == id);
+		if (def == null || _rings.ContainsKey(id))
 		{
 			return null;
 		}
@@ -139,7 +213,7 @@ public sealed class TogglesIsland : Border, IDisposable
 			}
 			else
 			{
-				Activate(def, ring);
+				ActivateToggle(def, ring, ring);
 			}
 		}, 1.08, 0.9, null, () =>
 		{
@@ -163,7 +237,7 @@ public sealed class TogglesIsland : Border, IDisposable
 			};
 		}
 		string id2 = def.Id;
-		if ((id2 == "wifi" || id2 == "bluetooth") ? true : false)
+		if (id2 == "wifi" || id2 == "bluetooth")
 		{
 			ring.PreviewMouseLeftButtonDown += (object _, MouseButtonEventArgs _) =>
 			{
@@ -214,12 +288,12 @@ public sealed class TogglesIsland : Border, IDisposable
 		List<RingButton> list4 = new List<RingButton>();
 		foreach (string item3 in list)
 		{
-			if (_rings.TryGetValue(item3, out RingButton value))
+			if (_rings.TryGetValue(item3, out RingButton? value))
 			{
 				list3.Add(value);
 				continue;
 			}
-			RingButton ringButton = AddRing(item3, -1, animate: false);
+			RingButton? ringButton = AddRing(item3, -1, animate: false);
 			if (ringButton != null)
 			{
 				_panel.Children.Remove(ringButton);
@@ -236,6 +310,7 @@ public sealed class TogglesIsland : Border, IDisposable
 		{
 			_panel.Children.Add(item4);
 		}
+		SyncMoreButton();
 		foreach (RingButton item5 in list4)
 		{
 			item5.Enter();
@@ -248,7 +323,7 @@ public sealed class TogglesIsland : Border, IDisposable
 				double x = ringButton3.TranslatePoint(default, _panel).X;
 				if (!(Math.Abs(x - value2) < 0.5))
 				{
-					Motion.To(Motion.Fx(ringButton3).Move, TranslateTransform.XProperty, 0.0, 520.0, Motion.Spring, null, value2 - x);
+					Motion.To(Motion.Fx(ringButton3).Move, TranslateTransform.XProperty, 0.0, 280.0, Motion.Out, null, value2 - x);
 				}
 			}
 		}
@@ -285,7 +360,7 @@ public sealed class TogglesIsland : Border, IDisposable
 	private void CancelHold()
 	{
 		_hold.Stop();
-		RingButton holding = _holding;
+		RingButton? holding = _holding;
 		if (holding != null && !_holdFired)
 		{
 			holding.HideHold();
@@ -296,7 +371,7 @@ public sealed class TogglesIsland : Border, IDisposable
 	private async void HoldComplete()
 	{
 		_hold.Stop();
-		RingButton holding = _holding;
+		RingButton? holding = _holding;
 		if (holding != null)
 		{
 			_holdFired = true;
@@ -328,7 +403,12 @@ public sealed class TogglesIsland : Border, IDisposable
 		}
 	}
 
-	private void ShowMenu(ToggleDef? def)
+	internal void ShowMenuFor(ToggleDef def, FrameworkElement anchor)
+	{
+		ShowMenu(def, anchor);
+	}
+
+	private void ShowMenu(ToggleDef? def, FrameworkElement? customAnchor = null)
 	{
 		List<MenuEntry> list = new List<MenuEntry>();
 		if (def?.Id == "volume")
@@ -339,28 +419,25 @@ public sealed class TogglesIsland : Border, IDisposable
 				Audio.SetMute(!muted);
 			}));
 		}
-		string text = def?.Id;
-		bool flag = ((text == "wifi" || text == "bluetooth") ? true : false);
-		if (flag && _rings.TryGetValue(def.Id, out RingButton radio))
+		string? text = def?.Id;
+		if ((text == "wifi" || text == "bluetooth") && _rings.TryGetValue(def!.Id, out RingButton? radio))
 		{
 			list.Add(new MenuEntry("\ue7e8", radio.On ? ("Turn " + def.Name + " off") : ("Turn " + def.Name + " on"), () =>
 			{
-				SwitchRadio(radio, !radio.On);
+				_ = SwitchRadio(radio, !radio.On);
 			}));
 		}
-		if (def?.Id == "ethernet")
+		if (def?.Id == "project")
 		{
-			list.Add(new MenuEntry("\ue839", "Ethernet settings", () =>
-			{
-				SystemState.Open("ms-settings:network-ethernet");
-			}));
+			list.Add(new MenuEntry("\uec6c", "PC screen only", () => SystemState.Project("/internal")));
+			list.Add(new MenuEntry("\uec6c", "Duplicate", () => SystemState.Project("/clone")));
+			list.Add(new MenuEntry("\uec6c", "Extend", () => SystemState.Project("/extend")));
+			list.Add(new MenuEntry("\uec6c", "Second screen only", () => SystemState.Project("/external")));
 		}
-		if (def?.Id == "brightness")
+		if (def?.SettingsUri != null)
 		{
-			list.Add(new MenuEntry("\ue706", "Display settings", () =>
-			{
-				SystemState.Open("ms-settings:display");
-			}));
+			string uri = def.SettingsUri;
+			list.Add(new MenuEntry(def.Glyph, def.Name + " settings", () => SystemState.Open(uri)));
 		}
 		if (def?.Id == "clipboard")
 		{
@@ -371,11 +448,12 @@ public sealed class TogglesIsland : Border, IDisposable
 		}
 		if (list.Count > 0)
 		{
-			list.Add(null);
+			list.Add(null!);
 		}
 		list.Add(new MenuEntry("\ue771", "Customize toggles", OpenEditor));
 		DockWindow.AddCustomize(list, this);
-		MenuFlyout.Show(((object)def != null && _rings.TryGetValue(def.Id, out RingButton value)) ? ((FrameworkElement)value) : ((FrameworkElement)this), list, null, null, MenuFlyout.MouseX(this));
+		FrameworkElement anchor = customAnchor ?? ((def != null && _rings.TryGetValue(def.Id, out RingButton? value)) ? value : (FrameworkElement)this);
+		MenuFlyout.Show(anchor, list, null, null, MenuFlyout.MouseX(this));
 	}
 
 	public void OpenEditor()
@@ -383,14 +461,8 @@ public sealed class TogglesIsland : Border, IDisposable
 		Flyout.Toggle("toggles", this, () =>
 		{
 			TogglesEditor togglesEditor = new TogglesEditor(_s, Sync);
-			togglesEditor.Shown += () =>
-			{
-				Highlight(on: true);
-			};
-			togglesEditor.Dismissed += () =>
-			{
-				Highlight(on: false);
-			};
+			togglesEditor.Shown += () => Highlight(on: true);
+			togglesEditor.Dismissed += () => Highlight(on: false);
 			return togglesEditor;
 		});
 	}
@@ -419,48 +491,121 @@ public sealed class TogglesIsland : Border, IDisposable
 		})));
 	}
 
-	private void Activate(ToggleDef def, RingButton ring)
+	internal void ActivateFromOverflow(ToggleDef def, FrameworkElement tileAnchor)
+	{
+		ActivateToggle(def, tileAnchor, null);
+	}
+
+	private async void ActivateToggle(ToggleDef def, FrameworkElement anchor, RingButton? ring)
 	{
 		switch (def.Id)
 		{
 		case "wifi":
-			Flyout.Toggle("wifi", ring, () => new WifiPanel());
+			Flyout.Toggle("wifi", anchor, () => new WifiPanel());
 			break;
 		case "ethernet":
-			Flyout.Toggle("ethernet", ring, () => new EthernetPanel());
+			Flyout.Toggle("ethernet", anchor, () => new EthernetPanel());
 			break;
 		case "bluetooth":
-			Flyout.Toggle("bluetooth", ring, () => new BluetoothPanel());
+			Flyout.Toggle("bluetooth", anchor, () => new BluetoothPanel());
 			break;
 		case "volume":
-			Flyout.Toggle("volume", ring, () => new VolumePanel());
+			Flyout.Toggle("volume", anchor, () => new VolumePanel());
 			break;
 		case "brightness":
 			if (Brightness.HasRead && Brightness.Cached().Count == 0)
 			{
-				ring.Pulse();
+				ring?.Pulse();
 				SystemState.Open("ms-settings:display");
 			}
 			else
 			{
-				Flyout.Toggle("brightness", ring, () => new BrightnessPanel());
+				Flyout.Toggle("brightness", anchor, () => new BrightnessPanel());
 			}
 			break;
 		case "clipboard":
-			Flyout.Toggle("clipboard", ring, () => new ClipboardPanel());
+			Flyout.Toggle("clipboard", anchor, () => new ClipboardPanel());
 			break;
+		case "vpn":
+			Flyout.Toggle("vpn", anchor, () => new VpnPanel());
+			break;
+		case "airplane":
+		{
+			bool next = !SystemState.IsAirplaneMode();
+			ring?.SetOn(next, pulse: true);
+			ring?.Pulse();
+			bool ok = await SystemState.SetAirplaneModeAsync(next);
+			if (!ok)
+			{
+				SystemState.Open("ms-settings:network-airplanemode");
+			}
+			RefreshRadios();
+			break;
+		}
+		case "hotspot":
+		{
+			var (avail, isOn) = await SystemState.ReadHotspotAsync();
+			bool ok = avail && await SystemState.SetHotspotAsync(!isOn);
+			if (!ok)
+			{
+				SystemState.Open("ms-settings:network-mobilehotspot");
+			}
+			RefreshSystemStates();
+			break;
+		}
+		case "dnd":
+		{
+			bool next = !SystemState.IsDndOn();
+			ring?.SetOn(next, pulse: true);
+			ring?.Pulse();
+			if (!SystemState.SetDnd(next))
+			{
+				SystemState.Open("ms-settings:quiethours");
+			}
+			RefreshSystemStates();
+			break;
+		}
+		case "gamemode":
+		{
+			bool next = !SystemState.IsGameModeOn();
+			ring?.SetOn(next, pulse: true);
+			ring?.Pulse();
+			if (!SystemState.SetGameMode(next))
+			{
+				SystemState.Open("ms-settings:gaming-gamemode");
+			}
+			RefreshSystemStates();
+			break;
+		}
 		case "dark":
 		{
-			bool flag = !SystemState.IsDarkMode();
-			ring.SetOn(flag, pulse: true);
-			SystemState.SetDarkMode(flag);
+			bool next = !SystemState.IsDarkMode();
+			ring?.SetOn(next, pulse: true);
+			SystemState.SetDarkMode(next);
+			RefreshSystemStates();
 			break;
 		}
 		default:
-			ring.Pulse();
+			ring?.Pulse();
 			QuickActions.Run(def.Id);
 			break;
 		}
+	}
+
+	internal (bool On, bool Standby, string Glyph, string Status, object? Tip) DescribeToggle(string id)
+	{
+		if (_states.TryGetValue(id, out var st))
+		{
+			return st;
+		}
+		ToggleDef? def = All.FirstOrDefault(d => d.Id == id);
+		string name = def?.Name ?? id;
+		return (false, false, def?.Glyph ?? "", def?.SettingsUri != null ? "Settings" : "Ready", Ui.Tip(name));
+	}
+
+	private bool WantsToggle(string id)
+	{
+		return _rings.ContainsKey(id) || (_s.TogglesMore?.Contains(id) ?? false);
 	}
 
 	private void RefreshAll()
@@ -469,31 +614,93 @@ public sealed class TogglesIsland : Border, IDisposable
 		RefreshVolume();
 		RefreshBrightness(query: true);
 		RefreshClipboard();
-		if (_rings.TryGetValue("dark", out RingButton value))
-		{
-			bool flag = SystemState.IsDarkMode();
-			value.SetOn(flag);
-			value.ToolTip = Ui.Tip("Dark mode", flag ? "On · click to switch to light" : "Off · click to switch to dark");
-		}
+		RefreshSystemStates();
 		foreach (RingButton item in _rings.Values.Where((RingButton r) => r.Def.IsAction))
 		{
 			item.SetAction();
-			RingButton ringButton = item;
-			string name = item.Def.Name;
-			ringButton.ToolTip = Ui.Tip(name, item.Def.Id switch
+			string? hint = item.Def.Id switch
 			{
-				"lock" => "Lock this PC", 
-				"snip" => "Snip a part of the screen", 
-				"files" => "Open File Explorer", 
-				_ => "Open Windows Settings", 
-			});
+				"lock" => "Lock this PC",
+				"snip" => "Snip a part of the screen",
+				"files" => "Open File Explorer",
+				"project" => "Choose display projection mode",
+				"nightlight" => SystemState.IsNightLightOn() ? "On · click for Night light settings" : "Off · click for Night light settings",
+				"rotation" => SystemState.IsRotationLocked() ? "Locked · click for Display settings" : "Unlocked · click for Display settings",
+				"hdr" => "Open HDR & display settings",
+				_ => "Open Windows Settings",
+			};
+			item.ToolTip = Ui.Tip(item.Def.Name, hint);
+		}
+	}
+
+	private async void RefreshSystemStates()
+	{
+		bool dark = SystemState.IsDarkMode();
+		SetState("dark", dark, false, "\ue790", dark ? "On" : "Off", Ui.Tip("Dark mode", dark ? "On · click to switch to light" : "Off · click to switch to dark"));
+
+		bool dnd = SystemState.IsDndOn();
+		SetState("dnd", dnd, false, "\ue708", dnd ? "On" : "Off", Ui.Tip("Do not disturb", dnd ? "Notifications muted · click to turn off" : "Click to mute notifications"));
+
+		bool gameMode = SystemState.IsGameModeOn();
+		SetState("gamemode", gameMode, false, "\ue7fc", gameMode ? "On" : "Off", Ui.Tip("Game mode", gameMode ? "On" : "Off"));
+
+		bool nightLight = SystemState.IsNightLightOn();
+		SetState("nightlight", nightLight, !nightLight, "\ue793", nightLight ? "On" : "Off", Ui.Tip("Night light", nightLight ? "On · click for settings" : "Off · click for settings"));
+
+		bool rotLock = SystemState.IsRotationLocked();
+		SetState("rotation", rotLock, !rotLock, "\ue7ad", rotLock ? "Locked" : "Unlocked", Ui.Tip("Rotation lock", rotLock ? "Locked" : "Unlocked"));
+
+		SetState("project", false, false, "\uec6c", "Display", Ui.Tip("Project", "Click to project · right-click for modes"));
+		SetState("hdr", false, false, "\ue9a1", "Settings", Ui.Tip("HDR", "Open HDR settings"));
+		SetState("lock", false, false, "\ue72e", "Action", Ui.Tip("Lock screen", "Lock this PC"));
+		SetState("snip", false, false, "\ue722", "Action", Ui.Tip("Screenshot", "Snip a part of the screen"));
+		SetState("files", false, false, "\ue8b7", "Open", Ui.Tip("File Explorer", "Open File Explorer"));
+		SetState("settings", false, false, "\ue713", "Open", Ui.Tip("Settings", "Open Windows Settings"));
+
+		if (WantsToggle("hotspot"))
+		{
+			var (avail, on) = await SystemState.ReadHotspotAsync();
+			if (_disposed) return;
+			SetState("hotspot", on, !avail, "\ue88a", avail ? (on ? "On" : "Off") : "Unavailable", Ui.Tip("Mobile hotspot", avail ? (on ? "Sharing internet" : "Off · click to turn on") : "Open Mobile hotspot settings"));
+		}
+
+		if (WantsToggle("vpn"))
+		{
+			List<SystemState.VpnInfo> vpns = await SystemState.ReadVpnsAsync();
+			if (_disposed) return;
+			int conn = vpns.Count(v => v.Connected);
+			string st = (conn > 0 ? vpns.First(v => v.Connected).Name : (vpns.Count > 0 ? $"{vpns.Count} ready" : "No profiles"));
+			SetState("vpn", conn > 0, conn == 0, "\ue705", st, Ui.Tip("VPN", conn > 0 ? $"Connected to {st}" : st, "Click to manage VPNs"));
+		}
+		StateChanged?.Invoke();
+	}
+
+	private void SetState(string id, bool on, bool standby, string glyph, string status, object? tip)
+	{
+		_states[id] = (on, standby, glyph, status, tip);
+		if (_rings.TryGetValue(id, out RingButton? ring))
+		{
+			ring.SetGlyph(glyph);
+			if (ring.Def.IsAction)
+			{
+				ring.SetAction();
+			}
+			else if (standby && !on)
+			{
+				ring.SetStandby(on: true);
+			}
+			else
+			{
+				ring.SetOn(on);
+			}
+			ring.ToolTip = tip;
 		}
 	}
 
 	private async void RefreshRadios()
 	{
-		bool wantRadios = _rings.ContainsKey("wifi") || _rings.ContainsKey("bluetooth");
-		bool wantEthernet = _rings.ContainsKey("ethernet");
+		bool wantRadios = WantsToggle("wifi") || WantsToggle("bluetooth") || WantsToggle("airplane");
+		bool wantEthernet = WantsToggle("ethernet");
 		if (!wantRadios && !wantEthernet)
 		{
 			return;
@@ -527,150 +734,119 @@ public sealed class TogglesIsland : Border, IDisposable
 			_readAgain = false;
 			Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(RefreshRadios));
 		}
-		var (flag, flag2, flag3, text) = tuple;
-		if (_rings.TryGetValue("wifi", out RingButton value))
+		var (wifiOn, wifiConn, btOn, ssid) = tuple;
+
+		string wifiGlyph = ((wifiOn == true && wifiConn) ? "\ue701" : "\ueb5e");
+		string wifiStatus = (!wifiOn.HasValue ? "No adapter" : (wifiOn == true ? (wifiConn ? (ssid ?? "Connected") : "Not connected") : "Off"));
+		object wifiTip = Ui.Tip("Wi-Fi", wifiOn.HasValue ? (wifiOn == true ? (wifiConn ? (ssid == null ? "Connected" : "Connected to " + ssid) : "On · not connected") : "Off") : "No Wi-Fi adapter",
+			wifiOn.HasValue ? (wifiOn == true ? "Click for networks · hold to turn off" : "Click for networks · hold to turn on") : null);
+		_states["wifi"] = (wifiOn == true && wifiConn, wifiOn == true && !wifiConn, wifiGlyph, wifiStatus, wifiTip);
+		if (_rings.TryGetValue("wifi", out RingButton? wifiRing))
 		{
 			if (!_switching.Contains("wifi"))
 			{
-				if (flag == true && !flag2)
+				if (wifiOn == true && !wifiConn)
 				{
-					value.SetStandby(on: true);
+					wifiRing.SetStandby(on: true);
 				}
 				else
 				{
-					value.SetOn(flag == true);
+					wifiRing.SetOn(wifiOn == true);
 				}
 			}
-			string text2;
-			if (flag.HasValue)
-			{
-				if (flag == true)
-				{
-					if (flag2)
-					{
-						text2 = ((text == null) ? "Connected" : ("Connected to " + text));
-					}
-					else
-					{
-						text2 = "On · not connected";
-					}
-				}
-				else
-				{
-					text2 = "Off";
-				}
-			}
-			else
-			{
-				text2 = "No Wi-Fi adapter";
-			}
-			string? hint;
-			if (flag.HasValue)
-			{
-				hint = ((flag == true) ? "Click for networks · hold to turn off" : "Click for networks · hold to turn on");
-			}
-			else
-			{
-				hint = null;
-			}
-			value.ToolTip = Ui.Tip("Wi-Fi", text2, hint);
-			value.SetGlyph((flag == true && flag2) ? "\ue701" : "\ueb5e");
+			wifiRing.SetGlyph(wifiGlyph);
+			wifiRing.ToolTip = wifiTip;
 		}
-		if (eth != null && _rings.TryGetValue("ethernet", out RingButton ethRing))
+
+		if (eth != null)
 		{
-			ethRing.SetOn(eth.Connected);
-			ethRing.SetGlyph(eth.Connected ? "\ue839" : "\ueb55");
-			string ethStatus = (eth.Connected ? (string.IsNullOrEmpty(eth.SpeedText) ? "Connected" : ("Connected · " + eth.SpeedText)) : (eth.HasAdapter ? "Not connected" : "No adapter"));
+			string ethGlyph = (eth.Connected ? "\ue839" : "\ueb55");
+			string ethStatus = (eth.Connected ? (string.IsNullOrEmpty(eth.SpeedText) ? "Connected" : eth.SpeedText) : (eth.HasAdapter ? "Not connected" : "No adapter"));
 			string? ethHint = (string.IsNullOrWhiteSpace(eth.Description) ? "Click for details" : (eth.Description + "\nClick for details"));
-			ethRing.ToolTip = Ui.Tip("Ethernet", ethStatus, ethHint);
+			object ethTip = Ui.Tip("Ethernet", eth.Connected ? (string.IsNullOrEmpty(eth.SpeedText) ? "Connected" : "Connected · " + eth.SpeedText) : ethStatus, ethHint);
+			_states["ethernet"] = (eth.Connected, false, ethGlyph, ethStatus, ethTip);
+			if (_rings.TryGetValue("ethernet", out RingButton? ethRing))
+			{
+				ethRing.SetOn(eth.Connected);
+				ethRing.SetGlyph(ethGlyph);
+				ethRing.ToolTip = ethTip;
+			}
 		}
-		if (_rings.TryGetValue("bluetooth", out RingButton value2))
+
+		string btStatus = (!btOn.HasValue ? "Unavailable" : (btOn == true ? "On" : "Off"));
+		object btTip = Ui.Tip("Bluetooth", btOn.HasValue ? btStatus : "Not available",
+			btOn.HasValue ? (btOn == true ? "Click for devices · hold to turn off" : "Click for devices · hold to turn on") : null);
+		_states["bluetooth"] = (btOn == true, false, "\ue702", btStatus, btTip);
+		if (_rings.TryGetValue("bluetooth", out RingButton? btRing))
 		{
 			if (!_switching.Contains("bluetooth"))
 			{
-				value2.SetOn(flag3 == true);
+				btRing.SetOn(btOn == true);
 			}
-			RingButton ringButton2 = value2;
-			string text3;
-			if (flag3.HasValue)
-			{
-				text3 = ((flag3 == true) ? "On" : "Off");
-			}
-			else
-			{
-				text3 = "Not available";
-			}
-			RingButton ringButton3 = ringButton2;
-			string status2 = text3;
-			string? hint2;
-			if (flag3.HasValue)
-			{
-				hint2 = ((flag3 == true) ? "Click for devices · hold to turn off" : "Click for devices · hold to turn on");
-			}
-			else
-			{
-				hint2 = null;
-			}
-			ringButton3.ToolTip = Ui.Tip("Bluetooth", status2, hint2);
+			btRing.ToolTip = btTip;
 		}
+
+		bool air = SystemState.IsAirplaneMode() || (wifiOn == false && btOn == false);
+		SetState("airplane", air, false, "\ue709", air ? "On" : "Off", Ui.Tip("Airplane mode", air ? "On · all radios off" : "Off · click to turn radios off"));
+		StateChanged?.Invoke();
 	}
 
 	private void RefreshVolume()
 	{
-		if (!_disposed && _rings.TryGetValue("volume", out RingButton value))
+		if (_disposed)
 		{
-			var (num, flag, status) = Audio.Read();
-			value.SetLevel(flag ? 0.0 : ((double)num / 100.0), flag);
-			RingButton ringButton = value;
-			string glyph;
-			if (flag)
-			{
-				glyph = "\ue74f";
-			}
-			else if (num != 0)
-			{
-				if (num < 34)
-				{
-					glyph = "\ue993";
-				}
-				else
-				{
-					glyph = ((num < 67) ? "\ue994" : "\ue995");
-				}
-			}
-			else
-			{
-				glyph = "\ue992";
-			}
-			ringButton.SetGlyph(glyph);
-			value.ToolTip = Ui.Tip(flag ? "Muted" : $"Volume {num}%", status, "Scroll to change · click for more");
+			return;
 		}
+		var (num, muted, dev) = Audio.Read();
+		string glyph = (muted ? "\ue74f" : (num == 0 ? "\ue992" : (num < 34 ? "\ue993" : (num < 67 ? "\ue994" : "\ue995"))));
+		object tip = Ui.Tip(muted ? "Muted" : $"Volume {num}%", dev, "Scroll to change · click for more");
+		_states["volume"] = (!muted && num > 0, muted, glyph, muted ? "Muted" : $"{num}%", tip);
+		if (_rings.TryGetValue("volume", out RingButton? value))
+		{
+			value.SetLevel(muted ? 0.0 : ((double)num / 100.0), muted);
+			value.SetGlyph(glyph);
+			value.ToolTip = tip;
+		}
+		StateChanged?.Invoke();
 	}
 
 	private async void RefreshBrightness(bool query)
 	{
-		if (!_disposed && _rings.TryGetValue("brightness", out RingButton ring))
+		if (_disposed || !WantsToggle("brightness"))
 		{
-			if (query || !Brightness.HasRead)
+			return;
+		}
+		if (query || !Brightness.HasRead)
+		{
+			await Brightness.ReadAsync();
+			if (_disposed)
 			{
-				await Brightness.ReadAsync();
-				if (_disposed || !_rings.TryGetValue("brightness", out ring))
-				{
-					return;
-				}
-			}
-			List<Brightness.Monitor> list = Brightness.Cached();
-			if (list.Count == 0)
-			{
-				ring.SetStandby(on: true);
-				ring.ToolTip = Ui.Tip("Brightness", "External control unavailable", "Click to open Display settings");
 				return;
 			}
-			int avg = (int)Math.Round(list.Average(m => m.Level));
-			ring.SetLevel(avg / 100.0, muted: false);
-			string status = (list.Count == 1 ? list[0].Name : $"{list.Count} displays");
-			ring.ToolTip = Ui.Tip($"Brightness {avg}%", status, "Scroll to change · click for sliders");
 		}
+		List<Brightness.Monitor> list = Brightness.Cached();
+		if (list.Count == 0)
+		{
+			object fTip = Ui.Tip("Brightness", "External control unavailable", "Click to open Display settings");
+			_states["brightness"] = (false, true, "\ue706", "Settings", fTip);
+			if (_rings.TryGetValue("brightness", out RingButton? fr))
+			{
+				fr.SetStandby(on: true);
+				fr.ToolTip = fTip;
+			}
+			StateChanged?.Invoke();
+			return;
+		}
+		int avg = (int)Math.Round(list.Average(m => m.Level));
+		string status = (list.Count == 1 ? list[0].Name : $"{list.Count} displays");
+		object tip = Ui.Tip($"Brightness {avg}%", status, "Scroll to change · click for sliders");
+		_states["brightness"] = (true, false, "\ue706", $"{avg}%", tip);
+		if (_rings.TryGetValue("brightness", out RingButton? ring))
+		{
+			ring.SetLevel(avg / 100.0, muted: false);
+			ring.ToolTip = tip;
+		}
+		StateChanged?.Invoke();
 	}
 
 	private void OnAudioDeviceChanged()
@@ -702,17 +878,25 @@ public sealed class TogglesIsland : Border, IDisposable
 
 	private void RefreshClipboard()
 	{
-		if (!_disposed && _rings.TryGetValue("clipboard", out RingButton ring))
+		if (_disposed)
 		{
-			int count = ClipboardHistory.Count;
-			ring.SetAction();
-			ring.ToolTip = Ui.Tip("Clipboard", count switch
-			{
-				0 => "Nothing copied yet",
-				1 => "1 saved item",
-				_ => $"{count} saved items"
-			}, "Click to view history");
+			return;
 		}
+		int count = ClipboardHistory.Count;
+		string st = (count == 0 ? "Empty" : $"{count} saved");
+		object tip = Ui.Tip("Clipboard", count switch
+		{
+			0 => "Nothing copied yet",
+			1 => "1 saved item",
+			_ => $"{count} saved items"
+		}, "Click to view history");
+		_states["clipboard"] = (false, false, "\ue77f", st, tip);
+		if (_rings.TryGetValue("clipboard", out RingButton? ring))
+		{
+			ring.SetAction();
+			ring.ToolTip = tip;
+		}
+		StateChanged?.Invoke();
 	}
 
 	private void OnClipboard()
@@ -740,6 +924,7 @@ public sealed class TogglesIsland : Border, IDisposable
 		_disposed = true;
 		_hold.Stop();
 		Flyout.Forget("toggles");
+		Flyout.Forget("toggles_more");
 		SystemState.RadiosChanged -= OnRadios;
 		ClipboardHistory.Changed -= OnClipboard;
 		Brightness.Changed -= OnBrightness;
@@ -748,6 +933,6 @@ public sealed class TogglesIsland : Border, IDisposable
 		SystemEvents.UserPreferenceChanged -= OnPreference;
 		SystemEvents.DisplaySettingsChanged -= OnDisplaySettings;
 		Audio.DefaultDeviceChanged -= OnAudioDeviceChanged;
-		_audio.Dispose();
+		_audio?.Dispose();
 	}
 }

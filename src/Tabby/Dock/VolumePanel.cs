@@ -188,7 +188,6 @@ public sealed class VolumePanel : Flyout
 			Visibility = Visibility.Collapsed
 		};
 		stackPanel.Children.Add(_devicesClip);
-		_devicesClip.SizeChanged += (_, _) => QueueRefitMixer();
 		_appsToggle = BuildMixerToggle();
 		stackPanel.Children.Add(_appsToggle);
 		_appsScroll = Ui.SmoothScroll(new ScrollViewer
@@ -204,7 +203,6 @@ public sealed class VolumePanel : Flyout
 			Visibility = Visibility.Collapsed
 		};
 		stackPanel.Children.Add(_appsClip);
-		_appsClip.SizeChanged += (_, _) => QueueRefitMixer();
 		Border border = Ui.Divider();
 		border.Margin = new Thickness(0.0, 6.0, 0.0, 4.0);
 		stackPanel.Children.Add(border);
@@ -356,30 +354,33 @@ public sealed class VolumePanel : Flyout
 		if (open)
 		{
 			clip.Visibility = Visibility.Visible;
-			clip.Height = 0.0;
+			clip.Height = double.NaN;
 			scroll.Opacity = 1.0;
 			move.Y = 0.0;
-			RefitMixer();
 			scroll.Measure(new Size(300.0, double.PositiveInfinity));
 			double target = Math.Min(scroll.MaxHeight, Math.Ceiling(scroll.DesiredSize.Height));
 			if (target <= 0.0)
 			{
-				clip.Height = double.NaN;
-				RefitMixer();
+				clip.Visibility = Visibility.Collapsed;
+				Refit();
 				return;
 			}
+			clip.Height = target;
+			UpdateLayout();
+			RefitGrow();
 			setAnimating(true);
+			clip.Height = 0.0;
 			scroll.Opacity = 0.0;
 			move.Y = 6.0;
-			Motion.To(clip, FrameworkElement.HeightProperty, target, 280.0, Motion.Smooth, () =>
+			Motion.To(clip, FrameworkElement.HeightProperty, target, 260.0, Motion.Smooth, () =>
 			{
 				setAnimating(false);
 				clip.BeginAnimation(FrameworkElement.HeightProperty, null);
 				clip.Height = double.NaN;
-				RefitMixer();
+				Refit();
 			}, 0.0);
-			Motion.To(scroll, UIElement.OpacityProperty, 1.0, 200.0, Motion.Out, null, 0.0);
-			Motion.To(move, TranslateTransform.YProperty, 0.0, 240.0, Motion.Out, null, 6.0);
+			Motion.To(scroll, UIElement.OpacityProperty, 1.0, 190.0, Motion.Out, null, 0.0);
+			Motion.To(move, TranslateTransform.YProperty, 0.0, 220.0, Motion.Out, null, 6.0);
 			return;
 		}
 		double from = clip.ActualHeight;
@@ -389,11 +390,11 @@ public sealed class VolumePanel : Flyout
 			clip.Height = double.NaN;
 			scroll.Opacity = 1.0;
 			move.Y = 0.0;
-			RefitMixer();
+			Refit();
 			return;
 		}
 		setAnimating(true);
-		Motion.To(clip, FrameworkElement.HeightProperty, 0.0, 220.0, Motion.Smooth, () =>
+		Motion.To(clip, FrameworkElement.HeightProperty, 0.0, 200.0, Motion.Smooth, () =>
 		{
 			setAnimating(false);
 			clip.Visibility = Visibility.Collapsed;
@@ -401,7 +402,7 @@ public sealed class VolumePanel : Flyout
 			clip.Height = double.NaN;
 			scroll.Opacity = 1.0;
 			move.Y = 0.0;
-			RefitMixer();
+			Refit();
 		}, from);
 		Motion.To(scroll, UIElement.OpacityProperty, 0.0, 150.0, Motion.Out, null, 1.0);
 		Motion.To(move, TranslateTransform.YProperty, 4.0, 180.0, Motion.Out, null, 0.0);

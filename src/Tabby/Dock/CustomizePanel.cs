@@ -1247,6 +1247,7 @@ public sealed class CustomizePanel : Flyout
 			toggleSettings.Add(Line(itemDef.Name, Ui.Switch(_s.Toggles.Contains(itemDef.Id), (bool on) =>
 			{
 				_s.Toggles.Remove(itemDef.Id);
+				_s.TogglesMore.Remove(itemDef.Id);
 				if (on)
 				{
 					_s.Toggles.Add(itemDef.Id);

@@ -127,6 +127,8 @@ public sealed class DockSettings : IDockLayout
 
 	public List<string> Toggles { get; set; }
 
+	public List<string> TogglesMore { get; set; }
+
 	public List<PinnedApp> Pinned { get; set; }
 
 	public Dictionary<string, List<string>> AppFiles { get; set; }
@@ -303,6 +305,24 @@ public sealed class DockSettings : IDockLayout
 			dockSettings.Save();
 		}
 		dockSettings.PowerRules ??= new List<PowerRule>();
+		if (dockSettings.Version < 6)
+		{
+			dockSettings.TogglesMore ??= new List<string>();
+			if (dockSettings.TogglesMore.Count == 0)
+			{
+				foreach (string moreId in new[] { "dnd", "nightlight", "vpn", "hotspot", "project", "gamemode", "dark", "lock", "snip" })
+				{
+					if (!dockSettings.Toggles.Contains(moreId))
+					{
+						dockSettings.TogglesMore.Add(moreId);
+					}
+				}
+			}
+			dockSettings.Version = 6;
+			dockSettings.Save();
+		}
+		dockSettings.TogglesMore ??= new List<string>();
+		dockSettings.TogglesMore = dockSettings.TogglesMore.Where(id => !dockSettings.Toggles.Contains(id)).Distinct().ToList();
 		dockSettings.Usage = new Dictionary<string, AppUsage>(dockSettings.Usage, StringComparer.OrdinalIgnoreCase);
 		dockSettings.FileUsage = new Dictionary<string, AppUsage>(dockSettings.FileUsage ?? new Dictionary<string, AppUsage>(), StringComparer.OrdinalIgnoreCase);
 		return dockSettings;
@@ -598,8 +618,9 @@ public sealed class DockSettings : IDockLayout
 		span[5] = "clipboard";
 		span[6] = "dark";
 		span[7] = "lock";
-		Version = 5;
+		Version = 6;
 		Toggles = list;
+		TogglesMore = new List<string> { "dnd", "nightlight", "vpn", "hotspot", "project", "gamemode", "snip" };
 		PowerRulesEnabled = true;
 		PowerRules = Dock.PowerRules.Defaults();
 		Pinned = new List<PinnedApp>();

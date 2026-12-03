@@ -536,6 +536,14 @@ public class Flyout : Window
 		}
 	}
 
+	protected void RefitGrow()
+	{
+		if (IsOpen && !_hiding)
+		{
+			Place(growOnly: true);
+		}
+	}
+
 	private void Place(bool growOnly)
 	{
 		if (_hwnd != 0)

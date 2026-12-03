@@ -16,6 +16,70 @@ internal static class BluetoothBattery
 
 	private static readonly ConcurrentDictionary<string, GattSession> HeldSessions = new ConcurrentDictionary<string, GattSession>(StringComparer.OrdinalIgnoreCase);
 
+	private static readonly object CacheGate = new object();
+
+	private static List<DeviceItem> _cache = new List<DeviceItem>();
+
+	private static bool? _cachedRadioOn;
+
+	private static bool _hasCache;
+
+	private static long _lastReadAt;
+
+	private static int _reading;
+
+	public static bool TryGetCached(out List<DeviceItem> items, out bool? radioOn)
+	{
+		lock (CacheGate)
+		{
+			items = new List<DeviceItem>(_cache);
+			radioOn = _cachedRadioOn;
+			return _hasCache;
+		}
+	}
+
+	public static bool IsCacheFresh(int maxAgeMs = 8000)
+	{
+		lock (CacheGate)
+		{
+			return _hasCache && Environment.TickCount64 - _lastReadAt <= maxAgeMs;
+		}
+	}
+
+	public static void Warm()
+	{
+		_ = RefreshAsync();
+	}
+
+	public static async Task<(bool? RadioOn, List<DeviceItem> Devices)> RefreshAsync()
+	{
+		if (System.Threading.Interlocked.CompareExchange(ref _reading, 1, 0) != 0)
+		{
+			await Task.Delay(80).ConfigureAwait(false);
+			if (TryGetCached(out var cachedItems, out var cachedRadio))
+			{
+				return (cachedRadio, cachedItems);
+			}
+		}
+		try
+		{
+			bool? on = (await SystemState.ReadRadiosAsync().ConfigureAwait(false)).BluetoothOn;
+			List<DeviceItem> devices = (on.HasValue ? await ReadDevicesAsync().ConfigureAwait(false) : new List<DeviceItem>());
+			lock (CacheGate)
+			{
+				_cachedRadioOn = on;
+				_cache = new List<DeviceItem>(devices);
+				_hasCache = true;
+				_lastReadAt = Environment.TickCount64;
+			}
+			return (on, devices);
+		}
+		finally
+		{
+			System.Threading.Interlocked.Exchange(ref _reading, 0);
+		}
+	}
+
 	public static async Task<List<DeviceItem>> ReadDevicesAsync()
 	{
 		Dictionary<string, DeviceItem> map = new Dictionary<string, DeviceItem>(StringComparer.OrdinalIgnoreCase);

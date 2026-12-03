@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -12,7 +12,7 @@ namespace Tabby.Dock;
 
 public sealed class TogglesEditor : Flyout
 {
-	private sealed record RowInfo(string Id, Border Row, ToggleButton Switch, TextBlock State, TextBlock Grip);
+	private sealed record RowInfo(string Id, ToggleDef Def, Border Row, ToggleButton Switch, Border MoveChip, TextBlock MoveLabel, TextBlock State, TextBlock Grip);
 
 	private readonly DockSettings _s;
 
@@ -22,42 +22,55 @@ public sealed class TogglesEditor : Flyout
 
 	private readonly List<RowInfo> _info = new List<RowInfo>();
 
+	private readonly TextBlock _dockHeader;
+
+	private readonly TextBlock _moreHeader;
+
+	private readonly TextBlock _hiddenHeader;
+
 	private RowInfo? _drag;
 
 	private double _grab;
 
 	public TogglesEditor(DockSettings s, Action changed)
-		: base(352.0)
+		: base(372.0)
 	{
 		_s = s;
 		_changed = changed;
+		_s.TogglesMore ??= new List<string>();
 		Card.Padding = new Thickness(10.0, 14.0, 10.0, 10.0);
-		StackPanel stackPanel = new StackPanel();
-		TextBlock textBlock = Ui.Label("Quick toggles", 15.0, "Text", bold: true, display: true);
-		textBlock.Margin = new Thickness(10.0, 0.0, 0.0, 0.0);
-		stackPanel.Children.Add(textBlock);
-		TextBlock textBlock2 = Ui.Label("Drag to reorder · switch to show or hide", 12.0, "TextFaint");
-		textBlock2.Margin = new Thickness(10.0, 1.0, 0.0, 10.0);
-		stackPanel.Children.Add(textBlock2);
-		ToggleDef[] all = TogglesIsland.All;
-		foreach (ToggleDef def in all)
+		StackPanel root = new StackPanel();
+		TextBlock title = Ui.Label("Quick toggles", 15.0, "Text", bold: true, display: true);
+		title.Margin = new Thickness(10.0, 0.0, 0.0, 0.0);
+		root.Children.Add(title);
+		TextBlock sub = Ui.Label("Drag between sections or click Dock / More to organize", 11.5, "TextFaint");
+		sub.Margin = new Thickness(10.0, 2.0, 0.0, 10.0);
+		root.Children.Add(sub);
+
+		_dockHeader = Header("ON THE DOCK");
+		_moreHeader = Header("MORE TOGGLES (DROP-UP)");
+		_hiddenHeader = Header("HIDDEN");
+
+		foreach (ToggleDef def in TogglesIsland.All)
 		{
 			_info.Add(BuildRow(def));
 		}
-		foreach (RowInfo item in Ordered())
+		LayoutList(animate: false);
+
+		root.Children.Add(Ui.SmoothScroll(new ScrollViewer
 		{
-			_rows.Children.Add(item.Row);
-		}
-		stackPanel.Children.Add(_rows);
-		Card.Child = stackPanel;
+			MaxHeight = 450.0,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+			Content = _rows
+		}));
+		Card.Child = root;
 	}
 
-	private IEnumerable<RowInfo> Ordered()
+	private static TextBlock Header(string text)
 	{
-		return (from r in _info
-			where _s.Toggles.Contains(r.Id)
-			orderby _s.Toggles.IndexOf(r.Id)
-			select r).Concat(_info.Where((RowInfo r) => !_s.Toggles.Contains(r.Id)));
+		TextBlock tb = Ui.Label(text, 10.5, "TextFaint", bold: true);
+		tb.Margin = new Thickness(8.0, 8.0, 0.0, 4.0);
+		return tb;
 	}
 
 	private RowInfo BuildRow(ToggleDef def)
@@ -75,102 +88,134 @@ public sealed class TogglesEditor : Flyout
 			Background = Brushes.Transparent,
 			Padding = new Thickness(0.0, 10.0, 0.0, 10.0)
 		}.Gray().Res(TextBlock.ForegroundProperty, "TextFaint");
-		Border border = new Border
+
+		Border badge = new Border
 		{
-			Width = 34.0,
-			Height = 34.0,
-			CornerRadius = new CornerRadius(17.0),
+			Width = 32.0,
+			Height = 32.0,
+			CornerRadius = new CornerRadius(16.0),
 			Background = new SolidColorBrush(ThemeManager.WithAlpha(color, 0.18)),
 			BorderBrush = new SolidColorBrush(ThemeManager.WithAlpha(color, 0.5)),
 			BorderThickness = new Thickness(1.0),
 			Margin = new Thickness(4.0, 0.0, 0.0, 0.0)
 		};
-		border.Child = new TextBlock
+		badge.Child = new TextBlock
 		{
 			Text = def.Glyph,
 			FontFamily = Ui.Icons,
-			FontSize = 14.0,
+			FontSize = 13.5,
 			Foreground = new SolidColorBrush(color),
 			HorizontalAlignment = HorizontalAlignment.Center,
 			VerticalAlignment = VerticalAlignment.Center
 		}.Gray();
-		TextBlock textBlock = Ui.Label("", 11.5, "TextFaint");
-		bool flag = _s.Toggles.Contains(def.Id);
-		ToggleButton sw = null;
-		sw = Ui.Switch(flag, (bool on) =>
+
+		TextBlock state = Ui.Label("", 11.0, "TextFaint");
+		TextBlock moveLabel = Ui.Label("", 10.5, "AccentText", bold: true);
+		Border moveChip = new Border
+		{
+			CornerRadius = new CornerRadius(7.0),
+			BorderThickness = new Thickness(1.0),
+			Padding = new Thickness(7.0, 3.0, 7.0, 3.0),
+			Margin = new Thickness(0.0, 0.0, 8.0, 0.0),
+			VerticalAlignment = VerticalAlignment.Center,
+			Child = moveLabel
+		}.Res(Border.BackgroundProperty, "Row").Res(Border.BorderBrushProperty, "IslandEdge");
+
+		bool enabled = _s.Toggles.Contains(def.Id) || _s.TogglesMore.Contains(def.Id);
+		ToggleButton sw = Ui.Switch(enabled, (bool on) =>
 		{
 			_s.Toggles.Remove(def.Id);
+			_s.TogglesMore.Remove(def.Id);
 			if (on)
 			{
-				_s.Toggles.Add(def.Id);
+				_s.TogglesMore.Add(def.Id);
 			}
-			_s.Save();
-			Paint(_info.First((RowInfo r) => r.Id == def.Id));
-			Reflow();
-			_changed();
+			PersistAndSync(animate: true);
 		});
-		AutomationProperties.SetName(sw, "Show " + def.Name + " on the dock");
+		AutomationProperties.SetName(sw, "Enable " + def.Name);
+
 		Grid grid = new Grid
 		{
-			Margin = new Thickness(4.0, 6.0, 8.0, 6.0)
+			Margin = new Thickness(4.0, 5.0, 8.0, 5.0)
 		};
-		grid.ColumnDefinitions.Add(new ColumnDefinition
-		{
-			Width = GridLength.Auto
-		});
-		grid.ColumnDefinitions.Add(new ColumnDefinition
-		{
-			Width = GridLength.Auto
-		});
+		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		grid.ColumnDefinitions.Add(new ColumnDefinition());
-		grid.ColumnDefinitions.Add(new ColumnDefinition
-		{
-			Width = GridLength.Auto
-		});
+		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
 		grid.Children.Add(grip);
-		Grid.SetColumn(border, 1);
-		grid.Children.Add(border);
-		StackPanel stackPanel = new StackPanel
+		Grid.SetColumn(badge, 1);
+		grid.Children.Add(badge);
+
+		StackPanel labelStack = new StackPanel
 		{
-			Margin = new Thickness(12.0, 0.0, 0.0, 0.0),
+			Margin = new Thickness(10.0, 0.0, 6.0, 0.0),
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		stackPanel.Children.Add(Ui.Label(def.Name, 13.5, "Text", bold: true));
-		stackPanel.Children.Add(textBlock);
-		Grid.SetColumn(stackPanel, 2);
-		grid.Children.Add(stackPanel);
-		Grid.SetColumn(sw, 3);
+		labelStack.Children.Add(Ui.Label(def.Name, 13.0, "Text", bold: true));
+		labelStack.Children.Add(state);
+		Grid.SetColumn(labelStack, 2);
+		grid.Children.Add(labelStack);
+
+		Grid.SetColumn(moveChip, 3);
+		grid.Children.Add(moveChip);
+
+		Grid.SetColumn(sw, 4);
 		grid.Children.Add(sw);
-		Border border2 = new Border
+
+		Border row = new Border
 		{
 			CornerRadius = new CornerRadius(12.0),
 			Margin = new Thickness(0.0, 2.0, 0.0, 2.0),
 			Child = grid,
 			BorderThickness = new Thickness(1.0)
 		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "IslandEdge");
-		Motion.Fx(border2);
-		border2.Cursor = Cursors.Hand;
-		RowInfo info = new RowInfo(def.Id, border2, sw, textBlock, grip);
-		border2.MouseLeftButtonUp += (object _, MouseButtonEventArgs _) =>
+		Motion.Fx(row);
+		row.Cursor = Cursors.Hand;
+
+		RowInfo info = new RowInfo(def.Id, def, row, sw, moveChip, moveLabel, state, grip);
+		moveChip.Press(() =>
 		{
-			if ((object)_drag == null && !sw.IsMouseOver && !grip.IsMouseOver)
+			if (_s.Toggles.Contains(def.Id))
+			{
+				_s.Toggles.Remove(def.Id);
+				if (!_s.TogglesMore.Contains(def.Id))
+				{
+					_s.TogglesMore.Add(def.Id);
+				}
+			}
+			else if (_s.TogglesMore.Contains(def.Id))
+			{
+				_s.TogglesMore.Remove(def.Id);
+				if (!_s.Toggles.Contains(def.Id))
+				{
+					_s.Toggles.Add(def.Id);
+				}
+			}
+			PersistAndSync(animate: true);
+		}, 1.03, 0.95, moveChip);
+
+		row.MouseLeftButtonUp += (_, _) =>
+		{
+			if (_drag == null && !sw.IsMouseOver && !grip.IsMouseOver && !moveChip.IsMouseOver)
 			{
 				sw.IsChecked = !sw.IsChecked;
 			}
 		};
-		grip.MouseLeftButtonDown += (object _, MouseButtonEventArgs e) =>
+		grip.MouseLeftButtonDown += (_, e) =>
 		{
 			StartDrag(info, e);
 			e.Handled = true;
 		};
-		grip.MouseMove += (object _, MouseEventArgs e) =>
+		grip.MouseMove += (_, e) =>
 		{
 			if (_drag == info)
 			{
 				DragTo(e.GetPosition(_rows).Y);
 			}
 		};
-		grip.MouseLeftButtonUp += (object _, MouseButtonEventArgs e) =>
+		grip.MouseLeftButtonUp += (_, e) =>
 		{
 			if (_drag == info)
 			{
@@ -178,7 +223,7 @@ public sealed class TogglesEditor : Flyout
 				e.Handled = true;
 			}
 		};
-		grip.LostMouseCapture += (object _, MouseEventArgs _) =>
+		grip.LostMouseCapture += (_, _) =>
 		{
 			if (_drag == info)
 			{
@@ -189,26 +234,81 @@ public sealed class TogglesEditor : Flyout
 		return info;
 	}
 
-	private void Paint(RowInfo r)
+	private void PersistAndSync(bool animate)
 	{
-		bool flag = _s.Toggles.Contains(r.Id);
-		r.State.Text = (flag ? "Shown on dock" : "Hidden");
-		r.Grip.Visibility = ((!flag) ? Visibility.Hidden : Visibility.Visible);
-		Motion.To(r.Row, UIElement.OpacityProperty, flag ? 1.0 : 0.62, 200.0, Motion.Out);
+		_s.Save();
+		foreach (RowInfo r in _info)
+		{
+			Paint(r);
+		}
+		LayoutList(animate);
+		_changed();
+		DockWindow.SyncTogglesAll();
 	}
 
-	private void Reflow()
+	private void Paint(RowInfo r)
 	{
-		Dictionary<string, double> dictionary = _info.ToDictionary((RowInfo r) => r.Id, (RowInfo r) => SlotY(r.Row));
+		bool onDock = _s.Toggles.Contains(r.Id);
+		bool inMore = !onDock && _s.TogglesMore.Contains(r.Id);
+		bool active = onDock || inMore;
+		r.State.Text = (onDock ? "Shown on dock" : (inMore ? "In drop-up overflow" : "Hidden"));
+		r.Grip.Visibility = (active ? Visibility.Visible : Visibility.Hidden);
+		r.MoveChip.Visibility = (active ? Visibility.Visible : Visibility.Collapsed);
+		r.MoveLabel.Text = (onDock ? "→ More" : "→ Dock");
+		r.MoveChip.ToolTip = Ui.Tip(onDock ? "Move to More toggles" : "Move onto dock bar");
+		Motion.To(r.Row, UIElement.OpacityProperty, active ? 1.0 : 0.58, 180.0, Motion.Out);
+	}
+
+	private void LayoutList(bool animate)
+	{
+		Dictionary<string, double> oldY = animate
+			? _info.ToDictionary(r => r.Id, r => SlotY(r.Row))
+			: new Dictionary<string, double>();
+
+		List<RowInfo> dockRows = _s.Toggles
+			.Select(id => _info.FirstOrDefault(r => r.Id == id))
+			.OfType<RowInfo>()
+			.ToList();
+		List<RowInfo> moreRows = _s.TogglesMore
+			.Where(id => !_s.Toggles.Contains(id))
+			.Select(id => _info.FirstOrDefault(r => r.Id == id))
+			.OfType<RowInfo>()
+			.ToList();
+		List<RowInfo> hiddenRows = _info
+			.Where(r => !_s.Toggles.Contains(r.Id) && !_s.TogglesMore.Contains(r.Id))
+			.ToList();
+
 		_rows.Children.Clear();
-		foreach (RowInfo item in Ordered())
+		_rows.Children.Add(_dockHeader);
+		foreach (RowInfo r in dockRows)
 		{
-			_rows.Children.Add(item.Row);
+			_rows.Children.Add(r.Row);
+		}
+		_rows.Children.Add(_moreHeader);
+		foreach (RowInfo r in moreRows)
+		{
+			_rows.Children.Add(r.Row);
+		}
+		if (hiddenRows.Count > 0)
+		{
+			_rows.Children.Add(_hiddenHeader);
+			foreach (RowInfo r in hiddenRows)
+			{
+				_rows.Children.Add(r.Row);
+			}
+		}
+
+		if (!animate)
+		{
+			return;
 		}
 		_rows.UpdateLayout();
-		foreach (RowInfo item2 in _info)
+		foreach (RowInfo r in _info)
 		{
-			Slide(item2.Row, dictionary[item2.Id]);
+			if (oldY.TryGetValue(r.Id, out double y))
+			{
+				Slide(r.Row, y);
+			}
 		}
 	}
 
@@ -217,71 +317,83 @@ public sealed class TogglesEditor : Flyout
 		return LayoutInformation.GetLayoutSlot(e).Y;
 	}
 
-	private void Slide(FrameworkElement row, double fromY)
+	private static void Slide(FrameworkElement row, double fromY)
 	{
-		double num = fromY - SlotY(row);
-		if (!(Math.Abs(num) < 0.5))
+		double delta = fromY - SlotY(row);
+		if (Math.Abs(delta) >= 0.5)
 		{
 			TranslateTransform item = Motion.Fx(row).Move;
-			Motion.To(item, TranslateTransform.YProperty, 0.0, 460.0, Motion.Spring, null, num + item.Y);
+			Motion.To(item, TranslateTransform.YProperty, 0.0, 260.0, Motion.Out, null, delta + item.Y);
 		}
 	}
 
 	private void StartDrag(RowInfo info, MouseButtonEventArgs e)
 	{
-		if (_s.Toggles.Contains(info.Id))
+		if (!_s.Toggles.Contains(info.Id) && !_s.TogglesMore.Contains(info.Id))
 		{
-			_drag = info;
-			_grab = e.GetPosition(_rows).Y - SlotY(info.Row);
-			info.Grip.CaptureMouse();
-			Panel.SetZIndex(info.Row, 10);
-			info.Row.Res(Border.BorderBrushProperty, "Accent");
-			ScaleTransform item = Motion.Fx(info.Row).Scale;
-			Motion.To(item, ScaleTransform.ScaleXProperty, 1.03, 260.0, Motion.Spring);
-			Motion.To(item, ScaleTransform.ScaleYProperty, 1.03, 260.0, Motion.Spring);
+			return;
 		}
+		_drag = info;
+		_grab = e.GetPosition(_rows).Y - SlotY(info.Row);
+		info.Grip.CaptureMouse();
+		Panel.SetZIndex(info.Row, 10);
+		info.Row.Res(Border.BorderBrushProperty, "Accent");
+		ScaleTransform scale = Motion.Fx(info.Row).Scale;
+		Motion.To(scale, ScaleTransform.ScaleXProperty, 1.02, 180.0, Motion.Out);
+		Motion.To(scale, ScaleTransform.ScaleYProperty, 1.02, 180.0, Motion.Out);
 	}
 
 	private void DragTo(double pointerY)
 	{
-		if ((object)_drag == null)
+		if (_drag == null)
 		{
 			return;
 		}
 		Border row = _drag.Row;
-		int num = Enumerable.Count(_s.Toggles, (string id) => _info.Any((RowInfo r) => r.Id == id));
-		double num2 = pointerY - _grab + row.ActualHeight / 2.0;
-		int num3 = 0;
-		for (int num4 = 0; num4 < num; num4++)
+		int limitIndex = _rows.Children.Contains(_hiddenHeader) ? _rows.Children.IndexOf(_hiddenHeader) : _rows.Children.Count;
+		double midY = pointerY - _grab + row.ActualHeight / 2.0;
+
+		int targetIdx = 1;
+		for (int i = 1; i < limitIndex; i++)
 		{
-			FrameworkElement frameworkElement = (FrameworkElement)_rows.Children[num4];
-			if (frameworkElement != row && SlotY(frameworkElement) + frameworkElement.ActualHeight / 2.0 < num2)
+			UIElement el = _rows.Children[i];
+			if (el == row)
 			{
-				num3++;
+				continue;
+			}
+			FrameworkElement fe = (FrameworkElement)el;
+			double feMid = SlotY(fe) + fe.ActualHeight / 2.0;
+			if (feMid < midY)
+			{
+				targetIdx = i + 1;
 			}
 		}
-		num3 = Math.Clamp(num3, 0, num - 1);
-		int num5 = _rows.Children.IndexOf(row);
-		if (num3 != num5)
+		int curIdx = _rows.Children.IndexOf(row);
+		if (targetIdx > curIdx)
 		{
-			Dictionary<Border, double> dictionary = _info.Where((RowInfo r) => r.Row != row).ToDictionary((RowInfo r) => r.Row, (RowInfo r) => SlotY(r.Row));
-			_rows.Children.RemoveAt(num5);
-			_rows.Children.Insert(num3, row);
+			targetIdx--;
+		}
+		targetIdx = Math.Clamp(targetIdx, 1, Math.Max(1, limitIndex - 1));
+		if (targetIdx != curIdx)
+		{
+			Dictionary<Border, double> slots = _info.Where(r => r.Row != row).ToDictionary(r => r.Row, r => SlotY(r.Row));
+			_rows.Children.RemoveAt(curIdx);
+			_rows.Children.Insert(targetIdx, row);
 			_rows.UpdateLayout();
-			foreach (var (row2, fromY) in dictionary)
+			foreach (var (rBorder, fy) in slots)
 			{
-				Slide(row2, fromY);
+				Slide(rBorder, fy);
 			}
 		}
-		TranslateTransform item = Motion.Fx(row).Move;
-		item.BeginAnimation(TranslateTransform.YProperty, null);
-		item.Y = pointerY - _grab - SlotY(row);
+		TranslateTransform move = Motion.Fx(row).Move;
+		move.BeginAnimation(TranslateTransform.YProperty, null);
+		move.Y = pointerY - _grab - SlotY(row);
 	}
 
 	private void EndDrag()
 	{
-		RowInfo drag = _drag;
-		if ((object)drag == null)
+		RowInfo? drag = _drag;
+		if (drag == null)
 		{
 			return;
 		}
@@ -292,17 +404,46 @@ public sealed class TogglesEditor : Flyout
 		}
 		Panel.SetZIndex(drag.Row, 0);
 		drag.Row.Res(Border.BorderBrushProperty, "IslandEdge");
-		var (target, target2) = Motion.Fx(drag.Row);
-		Motion.To(target, ScaleTransform.ScaleXProperty, 1.0, 420.0, Motion.Spring);
-		Motion.To(target, ScaleTransform.ScaleYProperty, 1.0, 420.0, Motion.Spring);
-		Motion.To(target2, TranslateTransform.YProperty, 0.0, 460.0, Motion.Spring);
-		List<string> list = (from b in _rows.Children.OfType<Border>()
-			select _info.First((RowInfo r) => r.Row == b).Id).Where(_s.Toggles.Contains).ToList();
-		if (!list.SequenceEqual(_s.Toggles))
+		var (scale, move) = Motion.Fx(drag.Row);
+		Motion.To(scale, ScaleTransform.ScaleXProperty, 1.0, 200.0, Motion.Out);
+		Motion.To(scale, ScaleTransform.ScaleYProperty, 1.0, 200.0, Motion.Out);
+		Motion.To(move, TranslateTransform.YProperty, 0.0, 220.0, Motion.Out);
+
+		int moreHeaderIdx = _rows.Children.IndexOf(_moreHeader);
+		int hiddenHeaderIdx = (_rows.Children.Contains(_hiddenHeader) ? _rows.Children.IndexOf(_hiddenHeader) : _rows.Children.Count);
+		List<string> newDock = new List<string>();
+		List<string> newMore = new List<string>();
+		for (int i = 0; i < hiddenHeaderIdx; i++)
 		{
-			_s.Toggles = list;
+			if (_rows.Children[i] is Border b)
+			{
+				RowInfo? info = _info.FirstOrDefault(r => r.Row == b);
+				if (info != null)
+				{
+					if (i < moreHeaderIdx)
+					{
+						newDock.Add(info.Id);
+					}
+					else
+					{
+						newMore.Add(info.Id);
+					}
+				}
+			}
+		}
+		bool same = newDock.SequenceEqual(_s.Toggles) && newMore.SequenceEqual(_s.TogglesMore);
+		_s.Toggles = newDock;
+		_s.TogglesMore = newMore;
+		foreach (RowInfo r in _info)
+		{
+			Paint(r);
+		}
+		LayoutList(animate: false);
+		if (!same)
+		{
 			_s.Save();
 			_changed();
+			DockWindow.SyncTogglesAll();
 		}
 	}
 }

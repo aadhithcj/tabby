@@ -176,6 +176,7 @@ public partial class App : Application
 		ClipboardHistory.Start();
 		PowerRules.Start(s);
 		Notifications.Warm();
+		BluetoothBattery.Warm();
 		Todos.StartReminders();
 		WaterNudge.Start(s);
 		FocusTimer.Restore(s);

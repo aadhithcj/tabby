@@ -15,6 +15,8 @@ using Microsoft.Win32;
 using Windows.ApplicationModel;
 using Windows.Devices.Radios;
 using Windows.Networking.Connectivity;
+using Windows.Networking.NetworkOperators;
+using Windows.Networking.Vpn;
 
 namespace Tabby.Dock;
 
@@ -61,6 +63,8 @@ public static class SystemState
 	private const string RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 	private const string TaskName = "Tabby Dock";
+
+	public sealed record VpnInfo(string Name, bool Connected, bool CanRasDial);
 
 	public sealed record EthernetInfo(bool HasAdapter, bool Connected, string? AdapterName, string? Description, long SpeedBps, string? Ipv4, string? Gateway, string? Mac)
 	{
@@ -192,6 +196,352 @@ public static class SystemState
 	public static Task<bool> SetRadioAsync(RadioKind kind, bool on)
 	{
 		return Task.Run(() => SetRadio(kind, on));
+	}
+
+	public static bool IsAirplaneMode()
+	{
+		try
+		{
+			using RegistryKey? key = Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Control\\RadioManagement\\SystemRadioState");
+			if (key?.GetValue("") is int v)
+			{
+				return v == 1;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
+	}
+
+	public static async Task<bool> SetAirplaneModeAsync(bool on)
+	{
+		return await Task.Run(async () =>
+		{
+			try
+			{
+				if (await Radio.RequestAccessAsync() != RadioAccessStatus.Allowed)
+				{
+					return false;
+				}
+				IReadOnlyList<Radio> radios = await Radio.GetRadiosAsync();
+				if (radios.Count == 0)
+				{
+					return false;
+				}
+				bool anySuccess = false;
+				foreach (Radio r in radios)
+				{
+					if (on || r.Kind == RadioKind.WiFi)
+					{
+						if (await r.SetStateAsync(on ? RadioState.Off : RadioState.On) == RadioAccessStatus.Allowed)
+						{
+							anySuccess = true;
+						}
+					}
+				}
+				return anySuccess;
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+		}).ConfigureAwait(false);
+	}
+
+	public static bool IsNightLightOn()
+	{
+		try
+		{
+			using RegistryKey? key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\default$windows.data.bluelightreduction.bluelightreductionstate\\windows.data.bluelightreduction.bluelightreductionstate");
+			if (key?.GetValue("Data") is byte[] data && data.Length > 24)
+			{
+				return data[18] == 0x15;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
+	}
+
+	public static bool IsDndOn()
+	{
+		try
+		{
+			using RegistryKey? key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications");
+			if (key?.GetValue("ToastEnabled") is int v)
+			{
+				return v == 0;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
+	}
+
+	public static bool SetDnd(bool on)
+	{
+		try
+		{
+			using RegistryKey key = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications");
+			key.SetValue("ToastEnabled", on ? 0 : 1, RegistryValueKind.DWord);
+			return true;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	public static bool IsGameModeOn()
+	{
+		try
+		{
+			using RegistryKey? key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\GameBar");
+			if (key?.GetValue("AllowAutoGameMode") is int v)
+			{
+				return v != 0;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return true;
+	}
+
+	public static bool SetGameMode(bool on)
+	{
+		try
+		{
+			using RegistryKey key = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\GameBar");
+			key.SetValue("AllowAutoGameMode", on ? 1 : 0, RegistryValueKind.DWord);
+			return true;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	public static bool IsRotationLocked()
+	{
+		try
+		{
+			using RegistryKey? key = Registry.LocalMachine.OpenSubKey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AutoRotation");
+			if (key?.GetValue("Enable") is int v)
+			{
+				return v == 0;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
+	}
+
+	public static async Task<(bool Available, bool On)> ReadHotspotAsync()
+	{
+		return await Task.Run(() =>
+		{
+			try
+			{
+				ConnectionProfile? profile = NetworkInformation.GetInternetConnectionProfile();
+				if (profile == null)
+				{
+					return (false, false);
+				}
+				NetworkOperatorTetheringManager mgr = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+				if (mgr == null)
+				{
+					return (false, false);
+				}
+				return (true, mgr.TetheringOperationalState == TetheringOperationalState.On);
+			}
+			catch (Exception)
+			{
+				return (false, false);
+			}
+		}).ConfigureAwait(false);
+	}
+
+	public static async Task<bool> SetHotspotAsync(bool on)
+	{
+		return await Task.Run(async () =>
+		{
+			try
+			{
+				ConnectionProfile? profile = NetworkInformation.GetInternetConnectionProfile();
+				if (profile == null)
+				{
+					return false;
+				}
+				NetworkOperatorTetheringManager mgr = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+				if (mgr == null)
+				{
+					return false;
+				}
+				NetworkOperatorTetheringOperationResult res = (on
+					? await mgr.StartTetheringAsync().AsTask().ConfigureAwait(false)
+					: await mgr.StopTetheringAsync().AsTask().ConfigureAwait(false));
+				return res.Status == TetheringOperationStatus.Success;
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+		}).ConfigureAwait(false);
+	}
+
+	public static async Task<List<VpnInfo>> ReadVpnsAsync()
+	{
+		return await Task.Run(async () =>
+		{
+			Dictionary<string, VpnInfo> map = new Dictionary<string, VpnInfo>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> activeRas = ReadRasDialConnected();
+			string pbk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft\\Network\\Connections\\Pbk\\rasphone.pbk");
+			if (File.Exists(pbk))
+			{
+				try
+				{
+					foreach (string line in File.ReadLines(pbk))
+					{
+						string trimmed = line.Trim();
+						if (trimmed.StartsWith('[') && trimmed.EndsWith(']') && trimmed.Length > 2)
+						{
+							string name = trimmed.Substring(1, trimmed.Length - 2).Trim();
+							if (name.Length > 0)
+							{
+								map[name] = new VpnInfo(name, activeRas.Contains(name), CanRasDial: true);
+							}
+						}
+					}
+				}
+				catch (Exception)
+				{
+				}
+			}
+			try
+			{
+				VpnManagementAgent agent = new VpnManagementAgent();
+				IReadOnlyList<IVpnProfile> profiles = await agent.GetProfilesAsync().AsTask().ConfigureAwait(false);
+				foreach (IVpnProfile p in profiles)
+				{
+					string name = p.ProfileName;
+					if (string.IsNullOrWhiteSpace(name))
+					{
+						continue;
+					}
+					bool isNative = p is VpnNativeProfile;
+					bool connected = activeRas.Contains(name);
+					if (p is VpnPlugInProfile plug)
+					{
+						try
+						{
+							connected = connected || plug.ConnectionStatus == VpnManagementConnectionStatus.Connected;
+						}
+						catch (Exception)
+						{
+						}
+					}
+					if (!map.ContainsKey(name))
+					{
+						map[name] = new VpnInfo(name, connected, CanRasDial: isNative);
+					}
+				}
+			}
+			catch (Exception)
+			{
+			}
+			foreach (string conn in activeRas)
+			{
+				if (!map.ContainsKey(conn))
+				{
+					map[conn] = new VpnInfo(conn, Connected: true, CanRasDial: true);
+				}
+			}
+			return map.Values.OrderByDescending(v => v.Connected).ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+		}).ConfigureAwait(false);
+	}
+
+	private static HashSet<string> ReadRasDialConnected()
+	{
+		HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		try
+		{
+			ProcessStartInfo psi = new ProcessStartInfo("rasdial.exe")
+			{
+				RedirectStandardOutput = true,
+				UseShellExecute = false,
+				CreateNoWindow = true
+			};
+			using Process? p = Process.Start(psi);
+			if (p != null)
+			{
+				string output = p.StandardOutput.ReadToEnd();
+				p.WaitForExit(1500);
+				bool inList = false;
+				foreach (string raw in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+				{
+					string line = raw.Trim();
+					if (line.StartsWith("Connected to", StringComparison.OrdinalIgnoreCase))
+					{
+						inList = true;
+						continue;
+					}
+					if (line.StartsWith("Command completed", StringComparison.OrdinalIgnoreCase) || line.StartsWith("No connections", StringComparison.OrdinalIgnoreCase))
+					{
+						break;
+					}
+					if (inList && line.Length > 0)
+					{
+						set.Add(line);
+					}
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return set;
+	}
+
+	public static async Task<bool> ToggleVpnAsync(string name, bool connect)
+	{
+		return await Task.Run(() =>
+		{
+			try
+			{
+				string args = (connect ? $"\"{name}\"" : $"\"{name}\" /DISCONNECT");
+				ProcessStartInfo psi = new ProcessStartInfo("rasdial.exe", args)
+				{
+					UseShellExecute = false,
+					CreateNoWindow = true,
+					RedirectStandardOutput = true,
+					RedirectStandardError = true
+				};
+				using Process? p = Process.Start(psi);
+				if (p == null)
+				{
+					return false;
+				}
+				if (!p.WaitForExit(8000))
+				{
+					return false;
+				}
+				return p.ExitCode == 0;
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+		}).ConfigureAwait(false);
+	}
+
+	public static void Project(string modeArg = "")
+	{
+		Run("DisplaySwitch.exe", modeArg);
 	}
 
 	private static async Task<bool> SetRadio(RadioKind kind, bool on)
