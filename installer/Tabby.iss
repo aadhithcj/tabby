@@ -32,6 +32,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+Name: "startwithwindows"; Description: "Start Tabby automatically when you sign in to Windows"; GroupDescription: "Startup:"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
@@ -44,6 +45,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Registry]
 Root: HKCU; Subkey: "Software\Tabby\Dock"; ValueType: string; ValueName: "Exe"; ValueData: "{app}\{#MyAppExeName}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Tabby\Dock"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"
+Root: HKCU; Subkey: "Software\Tabby\Dock"; ValueType: dword; ValueName: "AutoStart"; ValueData: "1"; Tasks: startwithwindows; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Tabby\Dock"; ValueType: dword; ValueName: "AutoStart"; ValueData: "0"; Tasks: not startwithwindows; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -64,10 +67,47 @@ begin
   Sleep(250);
 end;
 
+procedure RemoveStartupEntry;
+var
+  ResultCode: Integer;
+begin
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Tabby Dock');
+  Exec('schtasks.exe', '/Delete /TN "Tabby Dock" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure InstallStartupEntry;
+var
+  ExePath: string;
+  TaskArgs: string;
+  ResultCode: Integer;
+begin
+  ExePath := ExpandConstant('{app}\{#MyAppExeName}');
+  TaskArgs := '/Create /TN "Tabby Dock" /SC ONLOGON /RL LIMITED /TR "\"' + ExePath + '\"" /F';
+  if Exec('schtasks.exe', TaskArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+  begin
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Tabby Dock');
+  end
+  else
+  begin
+    RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Tabby Dock', '"' + ExePath + '"');
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopRunningDock;
   Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if WizardIsTaskSelected('startwithwindows') then
+      InstallStartupEntry
+    else
+      RemoveStartupEntry;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -75,5 +115,6 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     StopRunningDock;
+    RemoveStartupEntry;
   end;
 end;

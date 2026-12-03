@@ -103,7 +103,7 @@ public partial class App : Application
 		if (s.FirstRun)
 		{
 			s.Pinned = DefaultPins();
-			s.StartWithWindows = false;
+			s.StartWithWindows = ReadInstallerAutoStart();
 			s.FirstRun = false;
 			s.Save();
 		}
@@ -537,6 +537,22 @@ public partial class App : Application
 				TaskbarHider.Restore(_settings);
 			}
 		}
+	}
+
+	private static bool ReadInstallerAutoStart()
+	{
+		try
+		{
+			using RegistryKey? key = Registry.CurrentUser.OpenSubKey("Software\\Tabby\\Dock");
+			if (key?.GetValue("AutoStart") is int v)
+			{
+				return v == 1;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
 	}
 
 	private static List<PinnedApp> DefaultPins()
