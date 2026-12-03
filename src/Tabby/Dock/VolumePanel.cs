@@ -45,9 +45,21 @@ public sealed class VolumePanel : Flyout
 
 	private readonly StackPanel _apps = new StackPanel();
 
-	private readonly TextBlock _appsHeader;
+	private readonly Border _appsToggle;
+
+	private TextBlock _appsCount = null!;
+
+	private TextBlock _appsChevron = null!;
 
 	private readonly ScrollViewer _appsScroll;
+
+	private readonly Border _appsClip;
+
+	private bool _mixerOpen;
+
+	private bool _mixerAnimating;
+
+	private bool _refitQueued;
 
 	private readonly Dictionary<string, SessionRow> _rows = new Dictionary<string, SessionRow>(StringComparer.OrdinalIgnoreCase);
 
@@ -119,18 +131,22 @@ public sealed class VolumePanel : Flyout
 		_device = Ui.Label("", 12.0, "TextFaint");
 		_device.Margin = new Thickness(2.0, 10.0, 0.0, 4.0);
 		stackPanel.Children.Add(_device);
-		_appsHeader = Ui.Label("APP MIXER", 11.0, "TextFaint", bold: true);
-		_appsHeader.Margin = new Thickness(2.0, 10.0, 0.0, 6.0);
-		_appsHeader.Visibility = Visibility.Collapsed;
-		stackPanel.Children.Add(_appsHeader);
+		_appsToggle = BuildMixerToggle();
+		stackPanel.Children.Add(_appsToggle);
 		_appsScroll = new ScrollViewer
 		{
 			Content = _apps,
 			MaxHeight = 250.0,
-			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+		};
+		_appsClip = new Border
+		{
+			Child = _appsScroll,
+			ClipToBounds = true,
 			Visibility = Visibility.Collapsed
 		};
-		stackPanel.Children.Add(_appsScroll);
+		stackPanel.Children.Add(_appsClip);
+		_appsClip.SizeChanged += (_, _) => QueueRefitMixer();
 		Border border = Ui.Divider();
 		border.Margin = new Thickness(0.0, 6.0, 0.0, 4.0);
 		stackPanel.Children.Add(border);
@@ -180,6 +196,154 @@ public sealed class VolumePanel : Flyout
 		return false;
 	}
 
+	private Border BuildMixerToggle()
+	{
+		TextBlock icon = Ui.Icon("\ue767", 13.0, "TextDim");
+		icon.VerticalAlignment = VerticalAlignment.Center;
+		TextBlock label = Ui.Label("APP MIXER", 11.0, "TextFaint", bold: true);
+		label.VerticalAlignment = VerticalAlignment.Center;
+		label.Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
+		_appsCount = Ui.Label("", 11.0, "TextFaint");
+		_appsCount.VerticalAlignment = VerticalAlignment.Center;
+		_appsCount.HorizontalAlignment = HorizontalAlignment.Right;
+		_appsCount.Margin = new Thickness(0.0, 0.0, 6.0, 0.0);
+		_appsChevron = Ui.Icon("\ue70d", 10.0, "TextDim");
+		_appsChevron.VerticalAlignment = VerticalAlignment.Center;
+		Grid grid = new Grid();
+		grid.ColumnDefinitions.Add(new ColumnDefinition
+		{
+			Width = GridLength.Auto
+		});
+		grid.ColumnDefinitions.Add(new ColumnDefinition
+		{
+			Width = GridLength.Auto
+		});
+		grid.ColumnDefinitions.Add(new ColumnDefinition());
+		grid.ColumnDefinitions.Add(new ColumnDefinition
+		{
+			Width = GridLength.Auto
+		});
+		grid.Children.Add(icon);
+		Grid.SetColumn(label, 1);
+		grid.Children.Add(label);
+		Grid.SetColumn(_appsCount, 2);
+		grid.Children.Add(_appsCount);
+		Grid.SetColumn(_appsChevron, 3);
+		grid.Children.Add(_appsChevron);
+		Border toggle = new Border
+		{
+			CornerRadius = new CornerRadius(8.0),
+			Padding = new Thickness(6.0, 5.0, 6.0, 5.0),
+			Margin = new Thickness(-4.0, 6.0, -4.0, 0.0),
+			Child = grid,
+			ToolTip = "Per-app volume",
+			Visibility = Visibility.Collapsed
+		};
+		toggle.Press(() =>
+		{
+			SetMixer(!_mixerOpen);
+		}, 1.0, 0.98, toggle);
+		return toggle;
+	}
+
+	private void SetMixer(bool open)
+	{
+		_mixerOpen = open;
+		_appsChevron.Text = (open ? "\ue70e" : "\ue70d");
+		bool any = _apps.Children.Count > 0;
+		_appsToggle.Visibility = (any ? Visibility.Visible : Visibility.Collapsed);
+		_appsCount.Text = (any ? _apps.Children.Count.ToString() : "");
+		if (!any)
+		{
+			_appsClip.Visibility = Visibility.Collapsed;
+			return;
+		}
+		_appsClip.BeginAnimation(FrameworkElement.HeightProperty, null);
+		_appsScroll.BeginAnimation(UIElement.OpacityProperty, null);
+		TranslateTransform move = Motion.Fx(_appsScroll).Move;
+		move.BeginAnimation(TranslateTransform.YProperty, null);
+		if (!Motion.On)
+		{
+			_appsClip.Height = double.NaN;
+			_appsClip.Visibility = (open ? Visibility.Visible : Visibility.Collapsed);
+			_appsScroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+			return;
+		}
+		if (open)
+		{
+			_appsClip.Visibility = Visibility.Visible;
+			_appsClip.Height = 0.0;
+			_appsScroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+			_appsScroll.Measure(new Size(300.0, double.PositiveInfinity));
+			double target = Math.Ceiling(_appsScroll.DesiredSize.Height);
+			if (target <= 0.0)
+			{
+				_appsClip.Height = double.NaN;
+				RefitMixer();
+				return;
+			}
+			_mixerAnimating = true;
+			_appsScroll.Opacity = 0.0;
+			move.Y = 6.0;
+			Motion.To(_appsClip, FrameworkElement.HeightProperty, target, 300.0, Motion.Smooth, () =>
+			{
+				_mixerAnimating = false;
+				_appsClip.BeginAnimation(FrameworkElement.HeightProperty, null);
+				_appsClip.Height = double.NaN;
+				RefitMixer();
+			}, 0.0);
+			Motion.To(_appsScroll, UIElement.OpacityProperty, 1.0, 220.0, Motion.Out, null, 0.0);
+			Motion.To(move, TranslateTransform.YProperty, 0.0, 260.0, Motion.Out, null, 6.0);
+			return;
+		}
+		double from = _appsClip.ActualHeight;
+		if (from <= 0.0)
+		{
+			_appsClip.Visibility = Visibility.Collapsed;
+			_appsClip.Height = double.NaN;
+			_appsScroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+			return;
+		}
+		_mixerAnimating = true;
+		Motion.To(_appsClip, FrameworkElement.HeightProperty, 0.0, 220.0, Motion.Smooth, () =>
+		{
+			_mixerAnimating = false;
+			_appsClip.Visibility = Visibility.Collapsed;
+			_appsClip.BeginAnimation(FrameworkElement.HeightProperty, null);
+			_appsClip.Height = double.NaN;
+			_appsScroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+		}, from);
+		Motion.To(_appsScroll, UIElement.OpacityProperty, 0.0, 150.0, Motion.Out, null, 1.0);
+		Motion.To(move, TranslateTransform.YProperty, 4.0, 180.0, Motion.Out, null, 0.0);
+	}
+
+	private void QueueRefitMixer()
+	{
+		if (_refitQueued)
+		{
+			return;
+		}
+		_refitQueued = true;
+		Dispatcher.BeginInvoke(DispatcherPriority.Render, (Action)(() =>
+		{
+			_refitQueued = false;
+			RefitMixer();
+		}));
+	}
+
+	private void RefitMixer()
+	{
+		Refit();
+	}
+
 	protected override void OnOpening()
 	{
 		Read();
@@ -224,8 +388,12 @@ public sealed class VolumePanel : Flyout
 				return;
 			}
 			bool any = sessions.Count > 0;
-			_appsHeader.Visibility = (any ? Visibility.Visible : Visibility.Collapsed);
-			_appsScroll.Visibility = (any ? Visibility.Visible : Visibility.Collapsed);
+			_appsToggle.Visibility = (any ? Visibility.Visible : Visibility.Collapsed);
+			_appsCount.Text = (any ? sessions.Count.ToString() : "");
+			if (!_mixerAnimating)
+			{
+				_appsClip.Visibility = ((any && _mixerOpen) ? Visibility.Visible : Visibility.Collapsed);
+			}
 			HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			List<UIElement> ordered = new List<UIElement>(sessions.Count);
 			foreach (Audio.AppSession s in sessions)

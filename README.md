@@ -1,16 +1,49 @@
 # Tabby
 
-A personal Windows taskbar/dock: glassy panels, pinned apps, a launcher, widgets and a
-theme system, all in one slim bar along the screen edge.
+Tabby is an independent Windows dock: a slim, glassy bar along the screen edge that gives
+you your pinned apps, a launcher, quick settings and a set of built-in widgets in one place.
 
-This is a private build. Do not redistribute it.
+## Features
+
+- **Pinned dock** — app icons that group their windows, with jump lists, pinned files and
+  per-app context menus. Explorer windows group under the pinned Explorer icon.
+- **Drag and drop** — drop a file onto a pinned icon to open it with that app.
+  Hold **Shift** while dropping to pin the file to that app's menu instead.
+- **Volume flyout** — master volume, mute, output device, and a collapsible **App mixer**
+  with a volume slider and mute per running app.
+- **Toggles** — quick access to the Windows toggles you use most, with an overflow menu
+  for the rest.
+- **Widgets** — calendar and notifications, battery, clipboard history, weather, water,
+  focus timer, to-do list, tray apps and updates, all in glass panels.
+- **Launcher and customization** — app search, themes and looks, and a settings panel
+  for pinning apps, widgets, rules and toggles.
+- **Tray mirror** — background apps from the Windows notification area, including icons
+  that Windows keeps in its overflow.
 
 ## Requirements
 
 - Windows 10 2004 (build 19041) or newer, x64
 - [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) for the
-  framework-dependent build (already installed on this machine)
-- .NET 10 SDK to build
+  framework-dependent build
+- .NET 10 SDK to build from source
+
+## Install
+
+Download the latest **`TabbySetup.exe`** from the Releases page and run it.
+
+The installer is per-user and does not require administrator rights. It installs to
+`%LOCALAPPDATA%\Programs\Tabby`, adds a Start Menu shortcut, registers Tabby in Windows
+**Installed apps** / **Programs and Features**, and includes a proper uninstaller.
+
+Two installer variants can be published:
+
+| Variant | Runtime included | Notes |
+|---|---|---|
+| Framework-dependent | No | Smaller download; requires the .NET 10 Desktop Runtime |
+| Self-contained | Yes | Works on a clean machine; larger download |
+
+If you are publishing a release for other people, use the self-contained installer so
+they can install with the setup exe alone.
 
 ## Build
 
@@ -27,20 +60,21 @@ dotnet build .\Tabby.slnx -c Debug
 The per-user SDK installed for this project lives at
 `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`; the scripts use it automatically.
 
-## Install as Windows software
+## Build the installer
 
 ```powershell
-.\install.ps1                 # builds, compiles dist\TabbySetup.exe, installs, and launches
-.\install.ps1 -SelfContained  # bundle the .NET runtime in the installer
+.\install.ps1 -SelfContained -BuildInstallerOnly   # portable release installer
+.\install.ps1 -BuildInstallerOnly                  # framework-dependent installer
+.\install.ps1 -SelfContained                       # build, install and launch
 ```
 
-Installs to `%LOCALAPPDATA%\Programs\Tabby`, creates a Start Menu shortcut, and registers **Tabby** in Windows **Installed apps** / **Programs and Features** with a proper uninstaller (`unins000.exe`).
+The setup exe is written to `dist\TabbySetup.exe`.
 
 ## Publish (standalone / portable)
 
 ```powershell
-.\publish.ps1                 # framework-dependent single file (~27 MB)
-.\publish.ps1 -SelfContained  # standalone single file (~200 MB)
+.\publish.ps1                 # framework-dependent single file
+.\publish.ps1 -SelfContained  # standalone single file
 ```
 
 Output goes to `dist\Tabby.Dock.exe`.
@@ -80,6 +114,7 @@ Useful arguments:
 - The updater is inert: there is no `tabby-update.json` source, so it never offers or
   installs anything.
 - Folder links open in Windows Explorer.
+- The app is x64 only.
 
 ## Source layout
 

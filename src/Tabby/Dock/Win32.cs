@@ -245,6 +245,9 @@ internal static class Win32
 	public static extern bool EnumWindows(EnumWindowsProc callback, nint state);
 
 	[DllImport("user32.dll")]
+	public static extern bool EnumThreadWindows(uint threadId, EnumWindowsProc callback, nint state);
+
+	[DllImport("user32.dll")]
 	public static extern bool EnumChildWindows(nint parent, EnumWindowsProc callback, nint state);
 
 	[DllImport("user32.dll", CharSet = CharSet.Unicode)]

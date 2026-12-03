@@ -376,8 +376,15 @@ public sealed class AppButton : Grid
 			if (array != null && Pinnable)
 			{
 				e.Handled = true;
-				_owner.PinFiles(_entry, array);
-				_owner.ShowMenu(_entry, this, _icon.Source);
+				if ((e.KeyStates & DragDropKeyStates.ShiftKey) != 0)
+				{
+					_owner.PinFiles(_entry, array);
+					_owner.ShowMenu(_entry, this, _icon.Source);
+				}
+				else
+				{
+					_owner.OpenFiles(_entry, array);
+				}
 			}
 		};
 	}

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -32,6 +34,10 @@ public static class TrayHost
 		public ImageSource? Image;
 
 		public bool Hidden;
+
+		public uint Flags;
+
+		public int Message;
 
 		public long Order;
 	}
@@ -241,8 +247,13 @@ public static class TrayHost
 		}
 		uint ownPid = (uint)Environment.ProcessId;
 		Dictionary<uint, bool> skipPid = new Dictionary<uint, bool>();
-		Win32.EnumWindows((nint hwnd, nint _) =>
+		HashSet<nint> seen = new HashSet<nint>();
+		Win32.EnumWindowsProc visit = (nint hwnd, nint _) =>
 		{
+			if (!seen.Add(hwnd))
+			{
+				return true;
+			}
 			Win32.GetWindowThreadProcessId(hwnd, out var pid);
 			if (pid == 0 || pid == ownPid)
 			{
@@ -257,10 +268,7 @@ public static class TrayHost
 			{
 				string? exe = Win32.ProcessPath(pid);
 				string name = (exe != null ? Path.GetFileNameWithoutExtension(exe) : "") ?? "";
-				skip = string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase)
-					|| name.StartsWith("Lively", StringComparison.OrdinalIgnoreCase)
-					|| name.StartsWith("wallpaper", StringComparison.OrdinalIgnoreCase)
-					|| name.StartsWith("webwallpaper", StringComparison.OrdinalIgnoreCase);
+				skip = string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase);
 				skipPid[pid] = skip;
 			}
 			if (!skip)
@@ -268,7 +276,30 @@ public static class TrayHost
 				SendNotifyMessage(hwnd, msg, 0, 0);
 			}
 			return true;
-		}, 0);
+		};
+		Win32.EnumWindows(visit, 0);
+		foreach (Process process in Process.GetProcesses())
+		{
+			if (process.Id == (int)ownPid)
+			{
+				process.Dispose();
+				continue;
+			}
+			try
+			{
+				foreach (ProcessThread thread in process.Threads)
+				{
+					Win32.EnumThreadWindows((uint)thread.Id, visit, 0);
+				}
+			}
+			catch (Exception)
+			{
+			}
+			finally
+			{
+				process.Dispose();
+			}
+		}
 	}
 
 	internal static T Aside<T>(Func<T> call)
@@ -384,6 +415,18 @@ public static class TrayHost
 		uint num3 = (uint)Marshal.ReadInt32(p, 16);
 		uint num4 = (uint)Marshal.ReadInt32(p, 20);
 		Guid guid = (((num4 & 0x20) != 0 && size >= 960) ? new Guid(Bytes(p, 944, 16)) : Guid.Empty);
+		if (Environment.GetEnvironmentVariable("TABBY_TRAY_DUMP") == "1")
+		{
+			try
+			{
+				Win32.GetWindowThreadProcessId(num2, out uint rawPid);
+				string rawTip = (size >= 288 ? (Marshal.PtrToStringUni(p + 32, 128) ?? "").Split('\0')[0].Trim() : "");
+				File.AppendAllText(Path.Combine(Path.GetTempPath(), "tabby-tray-raw.txt"), $"msg={num} hwnd=0x{num2:X} id={num3} flags=0x{num4:X} pid={rawPid} guid={guid} size={size} tip={rawTip}\n");
+			}
+			catch (Exception)
+			{
+			}
+		}
 		string key = ((guid != Guid.Empty) ? ("g" + guid.ToString("N")) : $"{num2:X}:{num3}");
 		if (num == 2)
 		{
@@ -410,6 +453,8 @@ public static class TrayHost
 			value.Window = num2;
 		}
 		value.Id = num3;
+		value.Message = num;
+		value.Flags = num4;
 		bool flag;
 		switch (num)
 		{
@@ -517,12 +562,70 @@ public static class TrayHost
 		}
 	}
 
+	private static int Score(Entry e)
+	{
+		int score = 0;
+		if (!e.Hidden)
+		{
+			score += 4;
+		}
+		if (e.Image != null)
+		{
+			score += 2;
+		}
+		if (!string.IsNullOrEmpty(e.Tip))
+		{
+			score += 1;
+		}
+		return score;
+	}
+
 	private static void Publish()
 	{
-		_latest = (from e in Entries.Values
-			where !e.Hidden && e.Window != 0
-			orderby e.Order
+		List<Entry> ordered = (from e in Entries.Values
+			where e.Window != 0
+			orderby e.Hidden, e.Order
+			select e).ToList();
+		// Apps like Task Manager re-register tray icons with fresh (negative-looking) IDs on every
+		// "TaskbarCreated" broadcast. Multiple registrations can pile up for a single tray window, so
+		// merge them back into one icon per tray window / owning process.
+		Dictionary<(nint Window, uint Pid), Entry> merged = new Dictionary<(nint, uint), Entry>();
+		foreach (Entry entry in ordered)
+		{
+			Win32.GetWindowThreadProcessId(entry.Window, out uint pid);
+			(nint, uint) key = (entry.Window, pid);
+			if (merged.TryGetValue(key, out Entry existing))
+			{
+				if (Score(entry) > Score(existing))
+				{
+					merged[key] = entry;
+				}
+			}
+			else
+			{
+				merged[key] = entry;
+			}
+		}
+		List<Entry> surviving = merged.Values.OrderBy((Entry e) => e.Hidden).ThenBy((Entry e) => e.Order).ToList();
+		_latest = (from e in surviving
 			select new TrayIcon(e.Key, e.Window, e.Id, e.Callback, e.Version, e.Tip, e.Image)).ToList();
+		if (Environment.GetEnvironmentVariable("TABBY_TRAY_DUMP") == "1")
+		{
+			try
+			{
+				StringBuilder sb = new StringBuilder();
+				foreach (Entry e in Entries.Values)
+				{
+					Win32.GetWindowThreadProcessId(e.Window, out uint pid);
+					sb.AppendLine($"{e.Key} | win=0x{e.Window:X} pid={pid} exe={Win32.ProcessPath(pid)} id={e.Id} msg={e.Message} flags=0x{e.Flags:X} ver={e.Version} hidden={e.Hidden} img={e.Image?.Width}x{e.Image?.Height} tip={e.Tip}");
+				}
+				File.WriteAllText(Path.Combine(Path.GetTempPath(), "tabby-tray-dump.txt"), sb.ToString());
+			}
+			catch (Exception ex)
+			{
+				App.Log(ex);
+			}
+		}
 		if (Interlocked.Exchange(ref _publishQueued, 1) != 1)
 		{
 			_ui?.BeginInvoke(DispatcherPriority.Background, (Action)(() =>

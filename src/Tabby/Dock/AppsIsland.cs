@@ -985,6 +985,20 @@ public sealed class AppsIsland : Border
 		return value;
 	}
 
+	public void OpenFiles(AppEntry entry, IEnumerable<string> files)
+	{
+		bool hopped = false;
+		foreach (string file in files)
+		{
+			if (!Exists(file))
+			{
+				continue;
+			}
+			OpenFile(entry, file, hop: !hopped);
+			hopped = true;
+		}
+	}
+
 	public int PinFiles(AppEntry entry, IEnumerable<string> files)
 	{
 		if (!_s.AppFiles.TryGetValue(entry.Key, out List<string> value))
@@ -1038,13 +1052,16 @@ public sealed class AppsIsland : Border
 		}
 	}
 
-	private void OpenFile(AppEntry entry, string file)
+	private void OpenFile(AppEntry entry, string file, bool hop = true)
 	{
 		if (!Exists(file))
 		{
 			return;
 		}
-		entry.View?.Hop();
+		if (hop)
+		{
+			entry.View?.Hop();
+		}
 		string exe = entry.Path;
 		if (exe == null || !File.Exists(exe) || Directory.Exists(file) || Path.GetFileName(exe).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
 		{

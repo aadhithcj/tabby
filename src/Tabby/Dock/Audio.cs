@@ -192,7 +192,7 @@ public static class Audio
 	public sealed record AppSession(string Key, uint ProcessId, string Name, string? ExePath, int Volume, bool Muted, bool Active, bool IsSystemSounds);
 
 	[ComImport]
-	[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A916F")]
+	[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")]
 	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 	private interface IAudioSessionManager2
 	{
