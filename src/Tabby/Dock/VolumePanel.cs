@@ -39,6 +39,22 @@ public sealed class VolumePanel : Flyout
 
 	private readonly TextBlock _device;
 
+	private readonly TextBlock _deviceChevron;
+
+	private readonly Border _deviceRow;
+
+	private readonly StackPanel _devices = new StackPanel();
+
+	private readonly ScrollViewer _devicesScroll;
+
+	private readonly Border _devicesClip;
+
+	private bool _devicesOpen;
+
+	private bool _devicesAnimating;
+
+	private bool _readingDevices;
+
 	private readonly TextBlock _muteGlyph;
 
 	private readonly Border _mute;
@@ -128,17 +144,59 @@ public sealed class VolumePanel : Flyout
 		Grid.SetColumn(_percent, 2);
 		grid.Children.Add(_percent);
 		stackPanel.Children.Add(grid);
-		_device = Ui.Label("", 12.0, "TextFaint");
-		_device.Margin = new Thickness(2.0, 10.0, 0.0, 4.0);
-		stackPanel.Children.Add(_device);
+		Grid deviceGrid = new Grid();
+		deviceGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		deviceGrid.ColumnDefinitions.Add(new ColumnDefinition());
+		deviceGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		TextBlock devIcon = Ui.Icon("\ue7f5", 13.0, "AccentText");
+		devIcon.VerticalAlignment = VerticalAlignment.Center;
+		deviceGrid.Children.Add(devIcon);
+		_device = Ui.Label("", 12.5, "Text", bold: true);
+		_device.TextTrimming = TextTrimming.CharacterEllipsis;
+		_device.VerticalAlignment = VerticalAlignment.Center;
+		_device.Margin = new Thickness(8.0, 0.0, 6.0, 0.0);
+		Grid.SetColumn(_device, 1);
+		deviceGrid.Children.Add(_device);
+		_deviceChevron = Ui.Icon("\ue70d", 10.0, "TextDim");
+		_deviceChevron.VerticalAlignment = VerticalAlignment.Center;
+		Grid.SetColumn(_deviceChevron, 2);
+		deviceGrid.Children.Add(_deviceChevron);
+		_deviceRow = new Border
+		{
+			CornerRadius = new CornerRadius(10.0),
+			BorderThickness = new Thickness(1.0),
+			Padding = new Thickness(9.0, 6.0, 9.0, 6.0),
+			Margin = new Thickness(0.0, 10.0, 0.0, 2.0),
+			Child = deviceGrid,
+			ToolTip = Ui.Tip("Audio devices", "Click to switch output or input device")
+		}.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "IslandEdge");
+		_deviceRow.Press(() =>
+		{
+			SetDevicesOpen(!_devicesOpen);
+		}, 1.0, 0.98, _deviceRow);
+		stackPanel.Children.Add(_deviceRow);
+		_devicesScroll = Ui.SmoothScroll(new ScrollViewer
+		{
+			Content = _devices,
+			MaxHeight = 230.0,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+		});
+		_devicesClip = new Border
+		{
+			Child = _devicesScroll,
+			ClipToBounds = true,
+			Visibility = Visibility.Collapsed
+		};
+		stackPanel.Children.Add(_devicesClip);
+		_devicesClip.SizeChanged += (_, _) => QueueRefitMixer();
 		_appsToggle = BuildMixerToggle();
 		stackPanel.Children.Add(_appsToggle);
-		_appsScroll = new ScrollViewer
+		_appsScroll = Ui.SmoothScroll(new ScrollViewer
 		{
 			Content = _apps,
 			MaxHeight = 250.0,
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-		};
+		});
 		_appsClip = new Border
 		{
 			Child = _appsScroll,
@@ -173,12 +231,14 @@ public sealed class VolumePanel : Flyout
 			{
 				Dispatcher.BeginInvoke(new Action(Read));
 			});
+			Audio.DefaultDeviceChanged += OnDefaultDeviceChanged;
 			_sessionPoll.Start();
 		};
 		Dismissed += () =>
 		{
 			_listen?.Dispose();
 			_listen = null;
+			Audio.DefaultDeviceChanged -= OnDefaultDeviceChanged;
 			_sessionPoll.Stop();
 		};
 	}
@@ -246,6 +306,107 @@ public sealed class VolumePanel : Flyout
 		return toggle;
 	}
 
+	private void OnDefaultDeviceChanged()
+	{
+		Dispatcher.BeginInvoke(() =>
+		{
+			_listen?.Dispose();
+			_listen = Audio.Listen(() =>
+			{
+				Dispatcher.BeginInvoke(new Action(Read));
+			});
+			Read();
+			RefreshDevices();
+			RefreshSessions();
+		});
+	}
+
+	private void SetDevicesOpen(bool open)
+	{
+		_devicesOpen = open;
+		_deviceChevron.Text = (open ? "\ue70e" : "\ue70d");
+		bool any = _devices.Children.Count > 0;
+		if (!any)
+		{
+			_devicesClip.Visibility = Visibility.Collapsed;
+			return;
+		}
+		if (open && _mixerOpen)
+		{
+			SetMixer(false);
+		}
+		AnimateAccordion(_devicesClip, _devicesScroll, open, v => _devicesAnimating = v);
+	}
+
+	private void AnimateAccordion(Border clip, ScrollViewer scroll, bool open, Action<bool> setAnimating)
+	{
+		clip.BeginAnimation(FrameworkElement.HeightProperty, null);
+		scroll.BeginAnimation(UIElement.OpacityProperty, null);
+		TranslateTransform move = Motion.Fx(scroll).Move;
+		move.BeginAnimation(TranslateTransform.YProperty, null);
+		if (!Motion.On)
+		{
+			clip.Height = double.NaN;
+			clip.Visibility = (open ? Visibility.Visible : Visibility.Collapsed);
+			scroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+			return;
+		}
+		if (open)
+		{
+			clip.Visibility = Visibility.Visible;
+			clip.Height = 0.0;
+			scroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+			scroll.Measure(new Size(300.0, double.PositiveInfinity));
+			double target = Math.Min(scroll.MaxHeight, Math.Ceiling(scroll.DesiredSize.Height));
+			if (target <= 0.0)
+			{
+				clip.Height = double.NaN;
+				RefitMixer();
+				return;
+			}
+			setAnimating(true);
+			scroll.Opacity = 0.0;
+			move.Y = 6.0;
+			Motion.To(clip, FrameworkElement.HeightProperty, target, 280.0, Motion.Smooth, () =>
+			{
+				setAnimating(false);
+				clip.BeginAnimation(FrameworkElement.HeightProperty, null);
+				clip.Height = double.NaN;
+				RefitMixer();
+			}, 0.0);
+			Motion.To(scroll, UIElement.OpacityProperty, 1.0, 200.0, Motion.Out, null, 0.0);
+			Motion.To(move, TranslateTransform.YProperty, 0.0, 240.0, Motion.Out, null, 6.0);
+			return;
+		}
+		double from = clip.ActualHeight;
+		if (from <= 0.0)
+		{
+			clip.Visibility = Visibility.Collapsed;
+			clip.Height = double.NaN;
+			scroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+			return;
+		}
+		setAnimating(true);
+		Motion.To(clip, FrameworkElement.HeightProperty, 0.0, 220.0, Motion.Smooth, () =>
+		{
+			setAnimating(false);
+			clip.Visibility = Visibility.Collapsed;
+			clip.BeginAnimation(FrameworkElement.HeightProperty, null);
+			clip.Height = double.NaN;
+			scroll.Opacity = 1.0;
+			move.Y = 0.0;
+			RefitMixer();
+		}, from);
+		Motion.To(scroll, UIElement.OpacityProperty, 0.0, 150.0, Motion.Out, null, 1.0);
+		Motion.To(move, TranslateTransform.YProperty, 4.0, 180.0, Motion.Out, null, 0.0);
+	}
+
 	private void SetMixer(bool open)
 	{
 		_mixerOpen = open;
@@ -258,71 +419,11 @@ public sealed class VolumePanel : Flyout
 			_appsClip.Visibility = Visibility.Collapsed;
 			return;
 		}
-		_appsClip.BeginAnimation(FrameworkElement.HeightProperty, null);
-		_appsScroll.BeginAnimation(UIElement.OpacityProperty, null);
-		TranslateTransform move = Motion.Fx(_appsScroll).Move;
-		move.BeginAnimation(TranslateTransform.YProperty, null);
-		if (!Motion.On)
+		if (open && _devicesOpen)
 		{
-			_appsClip.Height = double.NaN;
-			_appsClip.Visibility = (open ? Visibility.Visible : Visibility.Collapsed);
-			_appsScroll.Opacity = 1.0;
-			move.Y = 0.0;
-			RefitMixer();
-			return;
+			SetDevicesOpen(false);
 		}
-		if (open)
-		{
-			_appsClip.Visibility = Visibility.Visible;
-			_appsClip.Height = 0.0;
-			_appsScroll.Opacity = 1.0;
-			move.Y = 0.0;
-			RefitMixer();
-			_appsScroll.Measure(new Size(300.0, double.PositiveInfinity));
-			double target = Math.Ceiling(_appsScroll.DesiredSize.Height);
-			if (target <= 0.0)
-			{
-				_appsClip.Height = double.NaN;
-				RefitMixer();
-				return;
-			}
-			_mixerAnimating = true;
-			_appsScroll.Opacity = 0.0;
-			move.Y = 6.0;
-			Motion.To(_appsClip, FrameworkElement.HeightProperty, target, 300.0, Motion.Smooth, () =>
-			{
-				_mixerAnimating = false;
-				_appsClip.BeginAnimation(FrameworkElement.HeightProperty, null);
-				_appsClip.Height = double.NaN;
-				RefitMixer();
-			}, 0.0);
-			Motion.To(_appsScroll, UIElement.OpacityProperty, 1.0, 220.0, Motion.Out, null, 0.0);
-			Motion.To(move, TranslateTransform.YProperty, 0.0, 260.0, Motion.Out, null, 6.0);
-			return;
-		}
-		double from = _appsClip.ActualHeight;
-		if (from <= 0.0)
-		{
-			_appsClip.Visibility = Visibility.Collapsed;
-			_appsClip.Height = double.NaN;
-			_appsScroll.Opacity = 1.0;
-			move.Y = 0.0;
-			RefitMixer();
-			return;
-		}
-		_mixerAnimating = true;
-		Motion.To(_appsClip, FrameworkElement.HeightProperty, 0.0, 220.0, Motion.Smooth, () =>
-		{
-			_mixerAnimating = false;
-			_appsClip.Visibility = Visibility.Collapsed;
-			_appsClip.BeginAnimation(FrameworkElement.HeightProperty, null);
-			_appsClip.Height = double.NaN;
-			_appsScroll.Opacity = 1.0;
-			move.Y = 0.0;
-			RefitMixer();
-		}, from);
-		Motion.To(_appsScroll, UIElement.OpacityProperty, 0.0, 150.0, Motion.Out, null, 1.0);
-		Motion.To(move, TranslateTransform.YProperty, 4.0, 180.0, Motion.Out, null, 0.0);
+		AnimateAccordion(_appsClip, _appsScroll, open, v => _mixerAnimating = v);
 	}
 
 	private void QueueRefitMixer()
@@ -347,7 +448,103 @@ public sealed class VolumePanel : Flyout
 	protected override void OnOpening()
 	{
 		Read();
+		RefreshDevices();
 		RefreshSessions();
+	}
+
+	private async void RefreshDevices()
+	{
+		if (_readingDevices)
+		{
+			return;
+		}
+		_readingDevices = true;
+		try
+		{
+			var (outputs, inputs) = await Task.Run(Audio.ReadEndpoints);
+			if (!IsOpen)
+			{
+				return;
+			}
+			_devices.Children.Clear();
+			AddSection("OUTPUT", "\ue7f5", outputs);
+			AddSection("INPUT", "\ue720", inputs);
+			if (!_devicesAnimating)
+			{
+				_devicesClip.Visibility = ((_devicesOpen && _devices.Children.Count > 0) ? Visibility.Visible : Visibility.Collapsed);
+			}
+			QueueRefitMixer();
+
+			void AddSection(string title, string glyph, List<Audio.Endpoint> list)
+			{
+				if (list.Count == 0)
+				{
+					return;
+				}
+				TextBlock sec = Ui.Label(title, 10.5, "TextFaint", bold: true);
+				sec.Margin = new Thickness(4.0, _devices.Children.Count > 0 ? 8.0 : 4.0, 0.0, 4.0);
+				_devices.Children.Add(sec);
+				foreach (Audio.Endpoint ep in list)
+				{
+					Audio.Endpoint target = ep;
+					Grid row = new Grid
+					{
+						Margin = new Thickness(8.0, 6.0, 8.0, 6.0)
+					};
+					row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22.0) });
+					row.ColumnDefinitions.Add(new ColumnDefinition());
+					row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+					TextBlock icon = Ui.Icon(glyph, 13.0, target.IsDefault ? "AccentText" : "TextDim");
+					icon.HorizontalAlignment = HorizontalAlignment.Left;
+					icon.VerticalAlignment = VerticalAlignment.Center;
+					row.Children.Add(icon);
+
+					TextBlock label = Ui.Label(target.Name, 12.0, target.IsDefault ? "Text" : "TextDim", bold: target.IsDefault);
+					label.TextTrimming = TextTrimming.CharacterEllipsis;
+					label.VerticalAlignment = VerticalAlignment.Center;
+					Grid.SetColumn(label, 1);
+					row.Children.Add(label);
+
+					if (target.IsDefault)
+					{
+						TextBlock check = Ui.Icon("\ue73e", 11.5, "AccentText");
+						check.VerticalAlignment = VerticalAlignment.Center;
+						check.Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
+						Grid.SetColumn(check, 2);
+						row.Children.Add(check);
+					}
+
+					Border item = new Border
+					{
+						CornerRadius = new CornerRadius(10.0),
+						BorderThickness = new Thickness(1.0),
+						Margin = new Thickness(0.0, 1.5, 0.0, 1.5),
+						Child = row
+					};
+					if (target.IsDefault)
+					{
+						item.Res(Border.BackgroundProperty, "AccentSoft").Res(Border.BorderBrushProperty, "Accent");
+					}
+					else
+					{
+						item.Res(Border.BackgroundProperty, "Field").Res(Border.BorderBrushProperty, "IslandEdge");
+					}
+					item.Press(() =>
+					{
+						if (!target.IsDefault)
+						{
+							Audio.SetDefaultEndpoint(target.Id);
+						}
+					}, 1.0, 0.98, item);
+					_devices.Children.Add(item);
+				}
+			}
+		}
+		finally
+		{
+			_readingDevices = false;
+		}
 	}
 
 	private void Read()

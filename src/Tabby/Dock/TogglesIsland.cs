@@ -16,12 +16,13 @@ namespace Tabby.Dock;
 
 public sealed class TogglesIsland : Border, IDisposable
 {
-	public static readonly ToggleDef[] All = new ToggleDef[10]
+	public static readonly ToggleDef[] All = new ToggleDef[11]
 	{
 		new ToggleDef("wifi", "Wi-Fi", "\ue701", "#4DA3FF", "ms-settings:network-wifi", IsAction: false),
 		new ToggleDef("ethernet", "Ethernet", "\ue839", "#38BDF8", "ms-settings:network-ethernet", IsAction: false),
 		new ToggleDef("bluetooth", "Bluetooth", "\ue702", "#6E8BFF", "ms-settings:bluetooth", IsAction: false),
 		new ToggleDef("volume", "Volume", "\ue767", "#3FD0C9", "ms-settings:sound", IsAction: false),
+		new ToggleDef("brightness", "Brightness", "\ue706", "#FBBF24", "ms-settings:display", IsAction: false),
 		new ToggleDef("clipboard", "Clipboard", "\ue77f", "#F59E0B", null, IsAction: false),
 		new ToggleDef("dark", "Dark mode", "\ue708", "#A78BFA", "ms-settings:colors", IsAction: false),
 		new ToggleDef("lock", "Lock screen", "\ue72e", "#D4D6E0", null, IsAction: true),
@@ -42,7 +43,7 @@ public sealed class TogglesIsland : Border, IDisposable
 
 	private readonly Dictionary<string, RingButton> _rings = new Dictionary<string, RingButton>();
 
-	private readonly IDisposable _audio;
+	private IDisposable _audio;
 
 	private readonly DropShadowEffect _focusGlow = new DropShadowEffect
 	{
@@ -100,13 +101,16 @@ public sealed class TogglesIsland : Border, IDisposable
 		};
 		SystemState.RadiosChanged += OnRadios;
 		ClipboardHistory.Changed += OnClipboard;
+		Brightness.Changed += OnBrightness;
 		NetworkChange.NetworkAddressChanged += OnNetwork;
 		NetworkChange.NetworkAvailabilityChanged += OnNetwork;
 		SystemEvents.UserPreferenceChanged += OnPreference;
+		SystemEvents.DisplaySettingsChanged += OnDisplaySettings;
 		_audio = Audio.Listen(() =>
 		{
 			Dispatcher.BeginInvoke(new Action(RefreshVolume));
 		});
+		Audio.DefaultDeviceChanged += OnAudioDeviceChanged;
 		RefreshAll();
 		MouseRightButtonUp += (object _, MouseButtonEventArgs e) =>
 		{
@@ -147,6 +151,14 @@ public sealed class TogglesIsland : Border, IDisposable
 			ring.MouseWheel += (object _, MouseWheelEventArgs e) =>
 			{
 				Audio.SetVolume(Audio.Read().Volume + Math.Sign(e.Delta) * 2);
+				e.Handled = true;
+			};
+		}
+		if (def.Id == "brightness")
+		{
+			ring.MouseWheel += (object _, MouseWheelEventArgs e) =>
+			{
+				Brightness.AdjustAll(Math.Sign(e.Delta) * 5);
 				e.Handled = true;
 			};
 		}
@@ -343,6 +355,13 @@ public sealed class TogglesIsland : Border, IDisposable
 				SystemState.Open("ms-settings:network-ethernet");
 			}));
 		}
+		if (def?.Id == "brightness")
+		{
+			list.Add(new MenuEntry("\ue706", "Display settings", () =>
+			{
+				SystemState.Open("ms-settings:display");
+			}));
+		}
 		if (def?.Id == "clipboard")
 		{
 			list.Add(new MenuEntry("\ue74d", "Clear clipboard history", () =>
@@ -416,6 +435,17 @@ public sealed class TogglesIsland : Border, IDisposable
 		case "volume":
 			Flyout.Toggle("volume", ring, () => new VolumePanel());
 			break;
+		case "brightness":
+			if (Brightness.HasRead && Brightness.Cached().Count == 0)
+			{
+				ring.Pulse();
+				SystemState.Open("ms-settings:display");
+			}
+			else
+			{
+				Flyout.Toggle("brightness", ring, () => new BrightnessPanel());
+			}
+			break;
 		case "clipboard":
 			Flyout.Toggle("clipboard", ring, () => new ClipboardPanel());
 			break;
@@ -437,6 +467,7 @@ public sealed class TogglesIsland : Border, IDisposable
 	{
 		RefreshRadios();
 		RefreshVolume();
+		RefreshBrightness(query: true);
 		RefreshClipboard();
 		if (_rings.TryGetValue("dark", out RingButton value))
 		{
@@ -616,6 +647,59 @@ public sealed class TogglesIsland : Border, IDisposable
 		}
 	}
 
+	private async void RefreshBrightness(bool query)
+	{
+		if (!_disposed && _rings.TryGetValue("brightness", out RingButton ring))
+		{
+			if (query || !Brightness.HasRead)
+			{
+				await Brightness.ReadAsync();
+				if (_disposed || !_rings.TryGetValue("brightness", out ring))
+				{
+					return;
+				}
+			}
+			List<Brightness.Monitor> list = Brightness.Cached();
+			if (list.Count == 0)
+			{
+				ring.SetStandby(on: true);
+				ring.ToolTip = Ui.Tip("Brightness", "External control unavailable", "Click to open Display settings");
+				return;
+			}
+			int avg = (int)Math.Round(list.Average(m => m.Level));
+			ring.SetLevel(avg / 100.0, muted: false);
+			string status = (list.Count == 1 ? list[0].Name : $"{list.Count} displays");
+			ring.ToolTip = Ui.Tip($"Brightness {avg}%", status, "Scroll to change · click for sliders");
+		}
+	}
+
+	private void OnAudioDeviceChanged()
+	{
+		Dispatcher.BeginInvoke(() =>
+		{
+			if (_disposed)
+			{
+				return;
+			}
+			_audio?.Dispose();
+			_audio = Audio.Listen(() =>
+			{
+				Dispatcher.BeginInvoke(new Action(RefreshVolume));
+			});
+			RefreshVolume();
+		});
+	}
+
+	private void OnBrightness()
+	{
+		Dispatcher.BeginInvoke(() => RefreshBrightness(query: false));
+	}
+
+	private void OnDisplaySettings(object? sender, EventArgs e)
+	{
+		Dispatcher.BeginInvoke(() => RefreshBrightness(query: true));
+	}
+
 	private void RefreshClipboard()
 	{
 		if (!_disposed && _rings.TryGetValue("clipboard", out RingButton ring))
@@ -658,9 +742,12 @@ public sealed class TogglesIsland : Border, IDisposable
 		Flyout.Forget("toggles");
 		SystemState.RadiosChanged -= OnRadios;
 		ClipboardHistory.Changed -= OnClipboard;
+		Brightness.Changed -= OnBrightness;
 		NetworkChange.NetworkAddressChanged -= OnNetwork;
 		NetworkChange.NetworkAvailabilityChanged -= OnNetwork;
 		SystemEvents.UserPreferenceChanged -= OnPreference;
+		SystemEvents.DisplaySettingsChanged -= OnDisplaySettings;
+		Audio.DefaultDeviceChanged -= OnAudioDeviceChanged;
 		_audio.Dispose();
 	}
 }

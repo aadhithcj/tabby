@@ -94,10 +94,22 @@ public static class Audio
 	private interface IMMDeviceEnumerator
 	{
 		[PreserveSig]
-		int EnumAudioEndpoints(int flow, uint mask, out nint devices);
+		int EnumAudioEndpoints(int flow, uint mask, out IMMDeviceCollection devices);
 
 		[PreserveSig]
 		int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+	}
+
+	[ComImport]
+	[Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IMMDeviceCollection
+	{
+		[PreserveSig]
+		int GetCount(out uint count);
+
+		[PreserveSig]
+		int Item(uint index, out IMMDevice device);
 	}
 
 	[ComImport]
@@ -110,7 +122,60 @@ public static class Audio
 
 		[PreserveSig]
 		int OpenPropertyStore(uint access, out IPropertyStore store);
+
+		[PreserveSig]
+		int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
 	}
+
+	[ComImport]
+	[Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+	private class PolicyConfigClient
+	{
+	}
+
+	[ComImport]
+	[Guid("f8679f50-850a-41cf-9c72-430f290290c8")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IPolicyConfig
+	{
+		[PreserveSig]
+		int GetMixFormat(nint a, nint b);
+
+		[PreserveSig]
+		int GetDeviceFormat(nint a, int b, nint c);
+
+		[PreserveSig]
+		int ResetDeviceFormat(nint a);
+
+		[PreserveSig]
+		int SetDeviceFormat(nint a, nint b, nint c);
+
+		[PreserveSig]
+		int GetProcessingPeriod(nint a, int b, nint c, nint d);
+
+		[PreserveSig]
+		int SetProcessingPeriod(nint a, int b);
+
+		[PreserveSig]
+		int GetShareMode(nint a, nint b);
+
+		[PreserveSig]
+		int SetShareMode(nint a, int b);
+
+		[PreserveSig]
+		int GetPropertyValue(nint a, int b, nint c, nint d);
+
+		[PreserveSig]
+		int SetPropertyValue(nint a, int b, nint c, nint d);
+
+		[PreserveSig]
+		int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+
+		[PreserveSig]
+		int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
+	}
+
+	public sealed record Endpoint(string Id, string Name, bool IsOutput, bool IsDefault);
 
 	private struct PropertyKey
 	{
@@ -387,6 +452,116 @@ public static class Audio
 		return new Listener(changed);
 	}
 
+	public static event Action? DefaultDeviceChanged;
+
+	public static (List<Endpoint> Outputs, List<Endpoint> Inputs) ReadEndpoints()
+	{
+		List<Endpoint> outputs = EnumEndpoints(flow: 0, isOutput: true);
+		List<Endpoint> inputs = EnumEndpoints(flow: 1, isOutput: false);
+		return (outputs, inputs);
+	}
+
+	public static bool SetDefaultEndpoint(string id)
+	{
+		if (string.IsNullOrWhiteSpace(id))
+		{
+			return false;
+		}
+		PolicyConfigClient? client = null;
+		try
+		{
+			client = new PolicyConfigClient();
+			if (client is IPolicyConfig cfg)
+			{
+				int hr0 = cfg.SetDefaultEndpoint(id, 0);
+				cfg.SetDefaultEndpoint(id, 1);
+				cfg.SetDefaultEndpoint(id, 2);
+				if (hr0 >= 0)
+				{
+					DefaultDeviceChanged?.Invoke();
+					return true;
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		finally
+		{
+			if (client != null)
+			{
+				Marshal.ReleaseComObject(client);
+			}
+		}
+		return false;
+	}
+
+	private static List<Endpoint> EnumEndpoints(int flow, bool isOutput)
+	{
+		List<Endpoint> list = new List<Endpoint>();
+		IMMDeviceEnumerator? enumerator = null;
+		IMMDeviceCollection? collection = null;
+		try
+		{
+			enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+			string? defaultId = null;
+			if (enumerator.GetDefaultAudioEndpoint(flow, 0, out IMMDevice defDev) >= 0 && defDev != null)
+			{
+				try
+				{
+					if (defDev.GetId(out string did) >= 0)
+					{
+						defaultId = did;
+					}
+				}
+				finally
+				{
+					Marshal.ReleaseComObject(defDev);
+				}
+			}
+			if (enumerator.EnumAudioEndpoints(flow, 1u, out collection) < 0 || collection == null)
+			{
+				return list;
+			}
+			collection.GetCount(out uint count);
+			for (uint i = 0; i < count; i++)
+			{
+				if (collection.Item(i, out IMMDevice dev) < 0 || dev == null)
+				{
+					continue;
+				}
+				try
+				{
+					if (dev.GetId(out string id) >= 0 && !string.IsNullOrWhiteSpace(id))
+					{
+						string name = DeviceName(dev, isOutput ? "Speakers" : "Microphone");
+						bool isDefault = string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase);
+						list.Add(new Endpoint(id, name, isOutput, isDefault));
+					}
+				}
+				finally
+				{
+					Marshal.ReleaseComObject(dev);
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		finally
+		{
+			if (collection != null)
+			{
+				Marshal.ReleaseComObject(collection);
+			}
+			if (enumerator != null)
+			{
+				Marshal.ReleaseComObject(enumerator);
+			}
+		}
+		return list.OrderByDescending(e => e.IsDefault).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+	}
+
 	public static List<AppSession> ReadSessions()
 	{
 		Dictionary<string, AppSession> map = new Dictionary<string, AppSession>(StringComparer.OrdinalIgnoreCase);
@@ -571,11 +746,11 @@ public static class Audio
 		}
 	}
 
-	private static string DeviceName(IMMDevice device)
+	private static string DeviceName(IMMDevice device, string fallback = "Speakers")
 	{
 		if (device.OpenPropertyStore(0u, out IPropertyStore store) < 0)
 		{
-			return "Speakers";
+			return fallback;
 		}
 		try
 		{
@@ -586,11 +761,11 @@ public static class Audio
 			};
 			if (store.GetValue(ref key, out var value) < 0)
 			{
-				return "Speakers";
+				return fallback;
 			}
 			try
 			{
-				return (value.Type == 31) ? (Marshal.PtrToStringUni(value.Pointer) ?? "Speakers") : "Speakers";
+				return (value.Type == 31) ? (Marshal.PtrToStringUni(value.Pointer) ?? fallback) : fallback;
 			}
 			finally
 			{

@@ -222,6 +222,10 @@ public sealed class DockSettings : IDockLayout
 
 	public List<string> TrayHidden { get; set; }
 
+	public bool PowerRulesEnabled { get; set; } = true;
+
+	public List<PowerRule> PowerRules { get; set; }
+
 	[JsonExtensionData]
 	public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -282,8 +286,23 @@ public sealed class DockSettings : IDockLayout
 			}
 			dockSettings.ShowStats = true;
 			dockSettings.Version = 4;
+		}
+		if (dockSettings.Version < 5)
+		{
+			if (!dockSettings.Toggles.Contains("brightness"))
+			{
+				int volIndex = dockSettings.Toggles.IndexOf("volume");
+				dockSettings.Toggles.Insert((volIndex >= 0) ? (volIndex + 1) : 0, "brightness");
+			}
+			if (dockSettings.PowerRules == null || dockSettings.PowerRules.Count == 0)
+			{
+				dockSettings.PowerRules = Dock.PowerRules.Defaults();
+			}
+			dockSettings.PowerRulesEnabled = true;
+			dockSettings.Version = 5;
 			dockSettings.Save();
 		}
+		dockSettings.PowerRules ??= new List<PowerRule>();
 		dockSettings.Usage = new Dictionary<string, AppUsage>(dockSettings.Usage, StringComparer.OrdinalIgnoreCase);
 		dockSettings.FileUsage = new Dictionary<string, AppUsage>(dockSettings.FileUsage ?? new Dictionary<string, AppUsage>(), StringComparer.OrdinalIgnoreCase);
 		return dockSettings;
@@ -567,7 +586,7 @@ public sealed class DockSettings : IDockLayout
 
 	public DockSettings()
 	{
-		int num = 7;
+		int num = 8;
 		List<string> list = new List<string>(num);
 		CollectionsMarshal.SetCount(list, num);
 		Span<string> span = CollectionsMarshal.AsSpan(list);
@@ -575,11 +594,14 @@ public sealed class DockSettings : IDockLayout
 		span[1] = "ethernet";
 		span[2] = "bluetooth";
 		span[3] = "volume";
-		span[4] = "clipboard";
-		span[5] = "dark";
-		span[6] = "lock";
-		Version = 4;
+		span[4] = "brightness";
+		span[5] = "clipboard";
+		span[6] = "dark";
+		span[7] = "lock";
+		Version = 5;
 		Toggles = list;
+		PowerRulesEnabled = true;
+		PowerRules = Dock.PowerRules.Defaults();
 		Pinned = new List<PinnedApp>();
 		AppFiles = new Dictionary<string, List<string>>();
 		AppIds = new Dictionary<string, string>();

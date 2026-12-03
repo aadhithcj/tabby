@@ -174,6 +174,7 @@ public partial class App : Application
 		};
 		WinKey.Set(s.WinKeyOpensV);
 		ClipboardHistory.Start();
+		PowerRules.Start(s);
 		Notifications.Warm();
 		Todos.StartReminders();
 		WaterNudge.Start(s);
@@ -527,6 +528,7 @@ public partial class App : Application
 			_settings.StopAutoSave();
 			WinKey.Set(on: false);
 			ClipboardHistory.Stop();
+			PowerRules.Stop();
 			TrayHost.Stop();
 			if (TaskbarHider.IsHidden || _settings.TaskbarRestoreState.HasValue)
 			{

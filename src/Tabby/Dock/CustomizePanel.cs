@@ -352,7 +352,7 @@ public sealed class CustomizePanel : Flyout
 		_unfold.Clear();
 		_page.Content = null;
 		(_scroll.Parent as Panel)?.Children.Remove(_scroll);
-		Card.Width = Math.Round(420.0 * Math.Max(1.0, Ui.PanelText));
+		Card.Width = Math.Round(456.0 * Math.Max(1.0, Ui.PanelText));
 		StackPanel stackPanel = new StackPanel();
 		TextBlock title = Ui.Label("Customize", 19.0, "Text", bold: true, display: true);
 		Border border = null;
@@ -646,6 +646,7 @@ public sealed class CustomizePanel : Flyout
 			BuildScreens(stackPanel5);
 		}
 		BuildWidgets(Page("Widgets"), sizes, Name, action);
+		BuildAutomation(Page("Automation"));
 		StackPanel stackPanel6 = Page("Behavior");
 		stackPanel6.Children.Add(Ui.Section("WINDOWS"));
 		stackPanel6.Children.Add(Line("Start with Windows", Ui.Switch(_s.StartWithWindows, (bool v) =>
@@ -805,7 +806,7 @@ public sealed class CustomizePanel : Flyout
 
 	static CustomizePanel()
 	{
-		Tabs = new string[5] { "Look", "Presets", "Dock", "Widgets", "Behavior" };
+		Tabs = new string[6] { "Look", "Presets", "Dock", "Widgets", "Automation", "Behavior" };
 		WidgetCards = new HashSet<string> { "todo", "media", "focus", "weather", "stats", "water", "battery", "toggles", "tray", "clock", "gear" };
 		Styles = new DockStyle[3]
 		{
@@ -2132,6 +2133,284 @@ public sealed class CustomizePanel : Flyout
 				Save(rebuild: true);
 			}
 		});
+	}
+
+	private void BuildAutomation(StackPanel page)
+	{
+		page.Children.Add(Ui.Section("AUTOMATION"));
+		page.Children.Add(Spotted(Line("App-triggered power modes", Ui.Switch(_s.PowerRulesEnabled, (bool v) =>
+		{
+			_s.PowerRulesEnabled = v;
+			Save();
+			PowerRules.Sync();
+		}), "Automatically switch Silent / Balanced / Turbo when specific apps open or close (routes through G-Helper if running)"), "App-triggered power modes", "Automatic Silent, Balanced, or Turbo per app", "automation power mode rules ghelper game turbo silent balanced", "line"));
+
+		StackPanel list = new StackPanel();
+		StackPanel pickerHost = new StackPanel();
+		bool picking = false;
+
+		void AddRule(string name, string proc)
+		{
+			string norm = PowerRules.NormalizeProcess(proc);
+			if (norm.Length == 0)
+			{
+				return;
+			}
+			_s.PowerRules ??= new List<PowerRule>();
+			if (_s.PowerRules.Any(r => string.Equals(PowerRules.NormalizeProcess(r.Process), norm, StringComparison.OrdinalIgnoreCase)))
+			{
+				picking = false;
+				RenderPicker();
+				return;
+			}
+			_s.PowerRules.Add(new PowerRule
+			{
+				Name = (string.IsNullOrWhiteSpace(name) ? norm : name.Trim()),
+				Process = norm,
+				OnOpen = "Turbo",
+				OnClose = "Balanced",
+				Enabled = true
+			});
+			Save();
+			PowerRules.Sync();
+			picking = false;
+			RenderRules();
+			RenderPicker();
+			Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Refit));
+		}
+
+		void RenderRules()
+		{
+			list.Children.Clear();
+			List<PowerRule> rules = _s.PowerRules ??= new List<PowerRule>();
+			if (rules.Count == 0)
+			{
+				list.Children.Add(PanelParts.Note("No power rules yet. Add a game or app below."));
+				return;
+			}
+			foreach (PowerRule rule in rules.ToList())
+			{
+				PowerRule item = rule;
+				StackPanel inner = new StackPanel
+				{
+					Margin = new Thickness(8.0, 6.0, 6.0, 8.0)
+				};
+				Grid head = new Grid
+				{
+					Margin = new Thickness(0.0, 0.0, 0.0, 6.0)
+				};
+				head.ColumnDefinitions.Add(new ColumnDefinition());
+				head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+				head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+				StackPanel titleStack = new StackPanel
+				{
+					VerticalAlignment = VerticalAlignment.Center
+				};
+				string titleText = (string.IsNullOrWhiteSpace(item.Name) ? item.Process : item.Name);
+				TextBlock title = Ui.Label(titleText, 13.0, "Text", bold: true);
+				title.TextTrimming = TextTrimming.CharacterEllipsis;
+				titleStack.Children.Add(title);
+				TextBlock procLabel = Ui.Label(PowerRules.NormalizeProcess(item.Process) + ".exe", 11.0, "TextFaint");
+				procLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+				titleStack.Children.Add(procLabel);
+				head.Children.Add(titleStack);
+
+				FrameworkElement sw = Ui.Switch(item.Enabled, (bool on) =>
+				{
+					item.Enabled = on;
+					Save();
+					PowerRules.Sync();
+				});
+				sw.VerticalAlignment = VerticalAlignment.Center;
+				sw.Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
+				Grid.SetColumn(sw, 1);
+				head.Children.Add(sw);
+
+				Border removeBtn = new Border
+				{
+					Width = 26.0,
+					Height = 26.0,
+					CornerRadius = new CornerRadius(13.0),
+					VerticalAlignment = VerticalAlignment.Center,
+					Child = Ui.Icon("\ue711", 10.0, "TextFaint"),
+					ToolTip = Ui.Tip("Remove rule")
+				};
+				removeBtn.Press(() =>
+				{
+					_s.PowerRules.Remove(item);
+					Save();
+					PowerRules.Sync();
+					RenderRules();
+					Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Refit));
+				}, 1.06, 0.9, removeBtn);
+				Grid.SetColumn(removeBtn, 2);
+				head.Children.Add(removeBtn);
+				inner.Children.Add(head);
+
+				Grid openRow = new Grid { Margin = new Thickness(0.0, 2.0, 0.0, 4.0) };
+				openRow.ColumnDefinitions.Add(new ColumnDefinition());
+				openRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+				TextBlock openLbl = Ui.Label("When opened", 11.5, "TextDim");
+				openLbl.VerticalAlignment = VerticalAlignment.Center;
+				openRow.Children.Add(openLbl);
+				Border openSeg = Ui.Segmented(new string[3] { "Silent", "Balanced", "Turbo" }, item.OnOpen, (string mode) =>
+				{
+					item.OnOpen = mode;
+					Save();
+					PowerRules.Sync();
+				});
+				Grid.SetColumn(openSeg, 1);
+				openRow.Children.Add(openSeg);
+				inner.Children.Add(openRow);
+
+				Grid closeRow = new Grid();
+				closeRow.ColumnDefinitions.Add(new ColumnDefinition());
+				closeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+				TextBlock closeLbl = Ui.Label("When closed", 11.5, "TextDim");
+				closeLbl.VerticalAlignment = VerticalAlignment.Center;
+				closeRow.Children.Add(closeLbl);
+				Border closeSeg = Ui.Segmented(new string[3] { "Silent", "Balanced", "Turbo" }, item.OnClose, (string mode) =>
+				{
+					item.OnClose = mode;
+					Save();
+					PowerRules.Sync();
+				});
+				Grid.SetColumn(closeSeg, 1);
+				closeRow.Children.Add(closeSeg);
+				inner.Children.Add(closeRow);
+
+				list.Children.Add(PanelParts.Card(inner));
+			}
+		}
+
+		async void RenderPicker()
+		{
+			pickerHost.Children.Clear();
+			if (!picking)
+			{
+				Border addBtn = Ui.Row("\ue710", "Add power rule", () =>
+				{
+					picking = true;
+					RenderPicker();
+				}, "Pick an app or type .exe name", Ui.Label("Choose", 11.5, "AccentText", bold: true));
+				addBtn.Margin = new Thickness(-8.0, 2.0, -4.0, 0.0);
+				pickerHost.Children.Add(addBtn);
+				return;
+			}
+
+			StackPanel box = new StackPanel
+			{
+				Margin = new Thickness(8.0, 8.0, 8.0, 8.0)
+			};
+			Grid inputRow = new Grid
+			{
+				Margin = new Thickness(0.0, 0.0, 0.0, 8.0)
+			};
+			inputRow.ColumnDefinitions.Add(new ColumnDefinition());
+			inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+			inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+			TextBox query = new TextBox
+			{
+				VerticalAlignment = VerticalAlignment.Center,
+				Background = Brushes.Transparent,
+				BorderThickness = new Thickness(0.0),
+				FontSize = Ui.T(12.5),
+				FontFamily = Ui.Body,
+				Padding = new Thickness(8.0, 5.0, 8.0, 5.0)
+			};
+			query.SetResourceReference(Control.ForegroundProperty, "Text");
+			query.SetResourceReference(TextBoxBase.CaretBrushProperty, "Text");
+
+			Border field = new Border
+			{
+				CornerRadius = new CornerRadius(9.0),
+				BorderThickness = new Thickness(1.0),
+				Child = query
+			}.Res(Border.BackgroundProperty, "Row").Res(Border.BorderBrushProperty, "IslandEdge");
+			inputRow.Children.Add(field);
+
+			Border confirm = Pill("Add", () => AddRule(query.Text, query.Text), small: true);
+			confirm.Height = 28.0;
+			confirm.Margin = new Thickness(6.0, 0.0, 0.0, 0.0);
+			Grid.SetColumn(confirm, 1);
+			inputRow.Children.Add(confirm);
+
+			Border cancel = new Border
+			{
+				Width = 28.0,
+				Height = 28.0,
+				CornerRadius = new CornerRadius(9.0),
+				Margin = new Thickness(4.0, 0.0, 0.0, 0.0),
+				Child = Ui.Icon("\ue711", 10.0, "TextFaint"),
+				ToolTip = Ui.Tip("Cancel")
+			};
+			cancel.Press(() =>
+			{
+				picking = false;
+				RenderPicker();
+				Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Refit));
+			}, 1.05, 0.9, cancel);
+			Grid.SetColumn(cancel, 2);
+			inputRow.Children.Add(cancel);
+			box.Children.Add(inputRow);
+
+			StackPanel candidatesPanel = new StackPanel();
+			candidatesPanel.Children.Add(Ui.Label("Loading apps…", 11.5, "TextFaint"));
+			ScrollViewer scroll = Ui.SmoothScroll(new ScrollViewer
+			{
+				MaxHeight = 165.0,
+				VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+				Content = candidatesPanel
+			});
+			box.Children.Add(scroll);
+			pickerHost.Children.Add(PanelParts.Card(box));
+			Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
+			{
+				Refit();
+				query.Focus();
+			}));
+
+			List<AppCandidate> candidates = await PowerRules.CandidatesAsync();
+			void Filter()
+			{
+				candidatesPanel.Children.Clear();
+				string q = query.Text.Trim();
+				List<AppCandidate> filtered = (q.Length == 0
+					? candidates
+					: candidates.Where(c => c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || c.Process.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList());
+				if (filtered.Count == 0)
+				{
+					TextBlock hint = Ui.Label(q.Length > 0 ? $"Press Add to create rule for \"{PowerRules.NormalizeProcess(q)}.exe\"" : "No apps found", 11.5, "TextFaint");
+					hint.Margin = new Thickness(4.0, 4.0, 4.0, 4.0);
+					hint.TextWrapping = TextWrapping.Wrap;
+					candidatesPanel.Children.Add(hint);
+					return;
+				}
+				foreach (AppCandidate c in filtered.Take(30))
+				{
+					AppCandidate pick = c;
+					Border row = Ui.Row(pick.Running ? "\ue768" : "\ue71d", pick.Name, () => AddRule(pick.Name, pick.Process), pick.Process + ".exe", pick.Running ? Ui.Label("Running", 10.5, "AccentText", bold: true) : null);
+					candidatesPanel.Children.Add(row);
+				}
+			}
+			query.TextChanged += (_, _) => Filter();
+			query.KeyDown += (_, e) =>
+			{
+				if (e.Key == Key.Return)
+				{
+					e.Handled = true;
+					AddRule(query.Text, query.Text);
+				}
+			};
+			Filter();
+		}
+
+		RenderRules();
+		RenderPicker();
+		page.Children.Add(list);
+		page.Children.Add(pickerHost);
 	}
 
 	private Border OpenRow(string glyph, string title, Action open, string? trailing, string? tip)
@@ -5626,6 +5905,7 @@ public sealed class CustomizePanel : Flyout
 			"Presets" => "\ue728", 
 			"Dock" => "\ue7f4", 
 			"Widgets" => "\uf0e2", 
+			"Automation" => "\ue945", 
 			_ => "\ue713", 
 		};
 	}
