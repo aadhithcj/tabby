@@ -264,6 +264,10 @@ public static class ClipboardHistory
 				return;
 			}
 			_hwnd = hwnd;
+			if (_stopping)
+			{
+				PostMessage(hwnd, WmClose, 0, 0);
+			}
 			AddClipboardFormatListener(hwnd);
 			_lastSeq = GetClipboardSequenceNumber();
 			Msg msg;

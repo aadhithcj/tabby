@@ -109,6 +109,12 @@ public static class TrayHost
 
 	private static long _lastAnnounce;
 
+	private static long _lastAside;
+
+	private static long _startedAt;
+
+	private static int _startupRetries;
+
 	private static bool _announceDue;
 
 	private static IReadOnlyList<TrayIcon>? _latest;
@@ -146,6 +152,10 @@ public static class TrayHost
 	private const uint WmCopyData = 74u;
 
 	private const uint WmTimer = 275u;
+
+	private const nuint TickTimerId = 1u;
+
+	private const nuint StartupAnnounceTimerId = 2u;
 
 	public static IReadOnlyList<TrayIcon> Icons { get; private set; } = Array.Empty<TrayIcon>();
 
@@ -203,9 +213,19 @@ public static class TrayHost
 				throw new InvalidOperationException("Tray: CreateWindowEx failed " + Marshal.GetLastWin32Error());
 			}
 			_window = num;
+			_startedAt = Environment.TickCount64;
+			_startupRetries = 0;
+			_announceDue = false;
+			try
+			{
+				ChangeWindowMessageFilterEx(num, WmCopyData, 1u, 0);
+			}
+			catch (Exception)
+			{
+			}
 			ToFront();
-			SetTimer(num, 1, 2000u, 0);
-			Announce();
+			SetTimer(num, 1, 700u, 0);
+			SetTimer(num, 2, 180u, 0);
 			Msg msg;
 			while (GetMessage(out msg, 0, 0u, 0u) > 0)
 			{
@@ -239,6 +259,15 @@ public static class TrayHost
 
 	private static void Announce()
 	{
+		if (_aside)
+		{
+			_announceDue = true;
+			return;
+		}
+		if (_window != 0 && Win32.FindWindow("Shell_TrayWnd", null) != _window)
+		{
+			ToFront();
+		}
 		_lastAnnounce = Environment.TickCount64;
 		uint msg = RegisterWindowMessage("TaskbarCreated");
 		if (msg == 0)
@@ -278,6 +307,11 @@ public static class TrayHost
 			return true;
 		};
 		Win32.EnumWindows(visit, 0);
+		nint msgOnly = 0;
+		while ((msgOnly = Win32.FindWindowEx((nint)(-3), msgOnly, null, null)) != 0)
+		{
+			visit(msgOnly, 0);
+		}
 		foreach (Process process in Process.GetProcesses())
 		{
 			if (process.Id == (int)ownPid)
@@ -318,6 +352,7 @@ public static class TrayHost
 		finally
 		{
 			Win32.SetWindowPos(window, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
+			_lastAside = Environment.TickCount64;
 			_aside = false;
 		}
 	}
@@ -359,7 +394,15 @@ public static class TrayHost
 		case 74u:
 			return OnCopyData(w, l);
 		case 275u:
-			Tick();
+			if (w == 2)
+			{
+				KillTimer(hwnd, 2);
+				Announce();
+			}
+			else
+			{
+				Tick();
+			}
 			return 0;
 		case 16u:
 			if (_stopping)
@@ -387,31 +430,32 @@ public static class TrayHost
 	private static nint OnCopyData(nint w, nint l)
 	{
 		Win32.CopyData copyData = Marshal.PtrToStructure<Win32.CopyData>(l);
+		bool handled = false;
+		if (copyData.Id == 1 && copyData.Size >= 296 && copyData.Data != 0)
+		{
+			try
+			{
+				Read(copyData.Data, copyData.Size);
+				handled = true;
+			}
+			catch (Exception ex)
+			{
+				App.Log(ex);
+			}
+		}
 		nint num = Explorer();
 		nint result = 0;
 		if (num != 0)
 		{
 			Win32.SendMessageTimeout(num, 74, w, l, 2u, 1500u, out result);
 		}
-		if (copyData.Id == 1 && copyData.Size >= 296 && copyData.Data != 0)
-		{
-			try
-			{
-				Read(copyData.Data, copyData.Size);
-			}
-			catch (Exception ex)
-			{
-				App.Log(ex);
-			}
-			return 1;
-		}
-		return result;
+		return handled ? 1 : result;
 	}
 
 	private static void Read(nint p, int size)
 	{
 		int num = Marshal.ReadInt32(p, 4);
-		nint num2 = Marshal.ReadInt32(p, 12);
+		nint num2 = (nint)(uint)Marshal.ReadInt32(p, 12);
 		uint num3 = (uint)Marshal.ReadInt32(p, 16);
 		uint num4 = (uint)Marshal.ReadInt32(p, 20);
 		Guid guid = (((num4 & 0x20) != 0 && size >= 960) ? new Guid(Bytes(p, 944, 16)) : Guid.Empty);
@@ -477,7 +521,7 @@ public static class TrayHost
 			}
 			if ((num4 & 2) != 0)
 			{
-				value.Image = ToImage(Marshal.ReadInt32(p, 28));
+				value.Image = ToImage((nint)(uint)Marshal.ReadInt32(p, 28));
 			}
 			if ((num4 & 4) != 0)
 			{
@@ -554,8 +598,18 @@ public static class TrayHost
 		if (!_aside && Win32.FindWindow("Shell_TrayWnd", null) != _window)
 		{
 			ToFront();
+			if (Win32.FindWindow("Shell_TrayWnd", null) == _window)
+			{
+				_announceDue = true;
+			}
 		}
-		if (_announceDue && Environment.TickCount64 - _lastAnnounce > 10000)
+		long now = Environment.TickCount64;
+		if (Entries.Count == 0 && _startupRetries < 3 && now - _startedAt > 1200 && now - _lastAnnounce > 1600 && now - _lastAside > 350 && !_aside)
+		{
+			_startupRetries++;
+			_announceDue = true;
+		}
+		if (_announceDue && !_aside && now - _lastAside > 250 && now - _lastAnnounce > ((Entries.Count == 0) ? 1600 : 10000))
 		{
 			_announceDue = false;
 			Announce();
@@ -703,6 +757,12 @@ public static class TrayHost
 
 	[DllImport("user32.dll")]
 	private static extern nint SetTimer(nint hwnd, nint id, uint ms, nint proc);
+
+	[DllImport("user32.dll")]
+	private static extern bool KillTimer(nint hwnd, nint id);
+
+	[DllImport("user32.dll")]
+	private static extern bool ChangeWindowMessageFilterEx(nint hwnd, uint message, uint action, nint changeFilterStruct);
 
 	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
 	private static extern uint RegisterWindowMessage(string name);

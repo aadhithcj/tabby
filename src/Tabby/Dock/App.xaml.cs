@@ -94,11 +94,16 @@ public partial class App : Application
 			return;
 		}
 		DataFolder.Move();
+		SettingsBackup.ApplyPending();
 		base.OnStartup(e);
 		Perf.WatchMemory();
 		MemoryTrim.Start();
 		RegisterLocation();
 		DockSettings s = (_settings = DockSettings.Load());
+		if (SettingsBackup.Restored)
+		{
+			Notify.Show("Settings restored", "Your previous settings were kept as settings.json.before-restore.", "restore");
+		}
 		bool firstRun = s.FirstRun;
 		if (s.FirstRun)
 		{

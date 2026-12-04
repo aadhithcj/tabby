@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -21,6 +22,14 @@ public sealed class PowerRule
 	public string OnClose { get; set; } = "Balanced";
 
 	public bool Enabled { get; set; } = true;
+
+	public string Trigger { get; set; } = "App";
+
+	public int BatteryBelow { get; set; } = 20;
+
+	public string From { get; set; } = "23:00";
+
+	public string To { get; set; } = "07:00";
 }
 
 public sealed record AppCandidate(string Name, string Process, bool Running);
@@ -144,13 +153,22 @@ internal static class PowerRules
 	private static async void Poll()
 	{
 		DockSettings? s = _settings;
-		if (s == null || Interlocked.CompareExchange(ref _polling, 1, 0) != 0)
+		if (s == null)
+		{
+			return;
+		}
+		if (_active.Count == 0 && _primed && (!s.PowerRulesEnabled || s.PowerRules == null || !s.PowerRules.Any(r => r.Enabled && IsUsable(r))))
+		{
+			return;
+		}
+		if (Interlocked.CompareExchange(ref _polling, 1, 0) != 0)
 		{
 			return;
 		}
 		try
 		{
-			HashSet<string> running = await Task.Run(ReadRunningProcesses).ConfigureAwait(false);
+			bool needApps = s.PowerRules?.Any(r => r.Enabled && IsAppRule(r) && IsUsable(r)) ?? false;
+			HashSet<string> running = needApps ? await Task.Run(ReadRunningProcesses).ConfigureAwait(false) : new HashSet<string>();
 			Dispatcher? disp = Application.Current?.Dispatcher;
 			if (disp != null)
 			{
@@ -210,8 +228,10 @@ internal static class PowerRules
 			_primed = true;
 			return;
 		}
-		List<PowerRule> rules = (s.PowerRules ?? new List<PowerRule>()).Where(r => r.Enabled && !string.IsNullOrWhiteSpace(NormalizeProcess(r.Process))).ToList();
-		List<PowerRule> matched = rules.Where(r => Matches(r.Process, running)).ToList();
+		List<PowerRule> rules = (s.PowerRules ?? new List<PowerRule>()).Where(r => r.Enabled && IsUsable(r)).ToList();
+		(bool HasBattery, int Percent, bool Charging) battery = SystemState.Battery();
+		TimeSpan now = DateTime.Now.TimeOfDay;
+		List<PowerRule> matched = rules.Where(r => IsOn(r, running, battery, now)).ToList();
 		if (!_primed)
 		{
 			_primed = true;
@@ -249,7 +269,69 @@ internal static class PowerRules
 
 	private static bool SameRule(PowerRule a, PowerRule b)
 	{
-		return string.Equals(NormalizeProcess(a.Process), NormalizeProcess(b.Process), StringComparison.OrdinalIgnoreCase);
+		return string.Equals(Key(a), Key(b), StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static string Key(PowerRule r)
+	{
+		return r.Trigger switch
+		{
+			"Battery" => $"battery:{r.BatteryBelow}",
+			"Time" => $"time:{r.From}-{r.To}",
+			_ => "app:" + NormalizeProcess(r.Process)
+		};
+	}
+
+	public static bool IsAppRule(PowerRule r)
+	{
+		return r.Trigger != "Battery" && r.Trigger != "Time";
+	}
+
+	public static bool IsUsable(PowerRule r)
+	{
+		return r.Trigger switch
+		{
+			"Battery" => r.BatteryBelow is > 0 and < 100,
+			"Time" => TryParseTime(r.From, out TimeSpan from) && TryParseTime(r.To, out TimeSpan to) && from != to,
+			_ => NormalizeProcess(r.Process).Length > 0
+		};
+	}
+
+	public static bool TryParseTime(string? text, out TimeSpan time)
+	{
+		time = default(TimeSpan);
+		if (string.IsNullOrWhiteSpace(text) || !TimeSpan.TryParseExact(text.Trim(), new[] { "h\\:mm", "hh\\:mm" }, CultureInfo.InvariantCulture, out time))
+		{
+			return false;
+		}
+		return time >= TimeSpan.Zero && time < TimeSpan.FromDays(1.0);
+	}
+
+	public static string Describe(PowerRule r)
+	{
+		return r.Trigger switch
+		{
+			"Battery" => $"On battery below {r.BatteryBelow}%",
+			"Time" => $"Every day {r.From} – {r.To}",
+			_ => NormalizeProcess(r.Process) + ".exe"
+		};
+	}
+
+	private static bool IsOn(PowerRule r, HashSet<string> running, (bool HasBattery, int Percent, bool Charging) battery, TimeSpan now)
+	{
+		switch (r.Trigger)
+		{
+		case "Battery":
+			return battery.HasBattery && !battery.Charging && battery.Percent < r.BatteryBelow;
+		case "Time":
+		{
+			TryParseTime(r.From, out TimeSpan from);
+			TryParseTime(r.To, out TimeSpan to);
+			return (from < to) ? (now >= from && now < to) : (now >= from || now < to);
+		}
+		default:
+			return Matches(r.Process, running);
+		}
 	}
 
 	private static bool Matches(string ruleProcess, HashSet<string> running)

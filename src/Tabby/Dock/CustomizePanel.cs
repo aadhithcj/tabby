@@ -230,13 +230,13 @@ public sealed class CustomizePanel : Flyout
 
 	private (DockLayout Layout, bool Bold)? _styleUndo;
 
-	private Border? _tabs;
-
 	private readonly Dictionary<string, (Border Item, TextBlock Icon, TextBlock Label)> _navItems = new Dictionary<string, (Border, TextBlock, TextBlock)>();
 
 	private TextBlock? _pageTitle;
 
 	private TextBlock? _pageSub;
+
+	private StackPanel? _headWrap;
 
 	private string? _screenPick;
 
@@ -463,7 +463,7 @@ public sealed class CustomizePanel : Flyout
 		workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		workspace.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
 
-		StackPanel headWrap = new StackPanel();
+		StackPanel headWrap = (_headWrap = new StackPanel());
 		StackPanel titleStack = new StackPanel
 		{
 			Margin = new Thickness(22.0, 18.0, 20.0, 12.0)
@@ -830,6 +830,11 @@ public sealed class CustomizePanel : Flyout
 			}, "Screens, scales and dock positions for diagnostics"), "Copy screen report", "Screens, scales and dock positions, for a bug report", null, "row")));
 
 		BuildUpdates(behaviorPage);
+
+		behaviorPage.Children.Add(Ui.Section("BACKUP"));
+		behaviorPage.Children.Add(GroupCard(
+			Spotted(Ui.Row("", "Back up settings", BackUpSettings, "Looks, pins, widgets, rules and presets in one file"), "Back up settings", "Save everything to one file you can restore later", "backup export save settings file move computer", "row"),
+			Spotted(Ui.Row("", "Restore from backup", RestoreSettings, "Replaces your current settings and reloads the dock"), "Restore from backup", "Load settings from a backup file", "restore import load settings file backup", "row")));
 
 		behaviorPage.Children.Add(Ui.Section("SESSION"));
 		behaviorPage.Children.Add(GroupCard(
@@ -2419,12 +2424,12 @@ public sealed class CustomizePanel : Flyout
 	private void BuildAutomation(StackPanel page)
 	{
 		page.Children.Add(Ui.Section("POWER RULES"));
-		page.Children.Add(GroupCard(Spotted(Line("App-triggered power modes", Ui.Switch(_s.PowerRulesEnabled, (bool v) =>
+		page.Children.Add(GroupCard(Spotted(Line("Automatic power modes", Ui.Switch(_s.PowerRulesEnabled, (bool v) =>
 		{
 			_s.PowerRulesEnabled = v;
 			Save();
 			PowerRules.Sync();
-		}), "Automatically switch Silent / Balanced / Turbo when apps open or close (routes through G-Helper if running)"), "App-triggered power modes", "Automatic Silent, Balanced, or Turbo per app", "automation power mode rules ghelper game turbo silent balanced", "line")));
+		}), "Switch Silent / Balanced / Turbo when apps open, on low battery, or on a schedule (routes through G-Helper if running)"), "Automatic power modes", "Automatic Silent, Balanced, or Turbo per app, battery level or time of day", "automation power mode rules ghelper game turbo silent balanced battery saver low schedule time night", "line")));
 
 		StackPanel list = new StackPanel();
 		StackPanel pickerHost = new StackPanel();
@@ -2438,7 +2443,7 @@ public sealed class CustomizePanel : Flyout
 				return;
 			}
 			_s.PowerRules ??= new List<PowerRule>();
-			if (_s.PowerRules.Any(r => string.Equals(PowerRules.NormalizeProcess(r.Process), norm, StringComparison.OrdinalIgnoreCase)))
+			if (_s.PowerRules.Any(r => PowerRules.IsAppRule(r) && string.Equals(PowerRules.NormalizeProcess(r.Process), norm, StringComparison.OrdinalIgnoreCase)))
 			{
 				picking = false;
 				RenderPicker();
@@ -2460,13 +2465,71 @@ public sealed class CustomizePanel : Flyout
 			Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Refit));
 		}
 
+		void AddCondition(PowerRule rule)
+		{
+			_s.PowerRules ??= new List<PowerRule>();
+			_s.PowerRules.Add(rule);
+			Save();
+			PowerRules.Sync();
+			RenderRules();
+			Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Refit));
+		}
+
+		FrameworkElement TimeBox(string value, Action<string> set)
+		{
+			TextBox box = new TextBox
+			{
+				Text = value,
+				Width = 58.0,
+				TextAlignment = TextAlignment.Center,
+				VerticalAlignment = VerticalAlignment.Center,
+				Background = Brushes.Transparent,
+				BorderThickness = new Thickness(0.0),
+				FontSize = Ui.T(12.0),
+				FontFamily = Ui.Body,
+				Padding = new Thickness(4.0, 4.0, 4.0, 4.0),
+				ToolTip = Ui.Tip("24-hour time, like 23:00")
+			};
+			box.SetResourceReference(Control.ForegroundProperty, "Text");
+			box.SetResourceReference(TextBoxBase.CaretBrushProperty, "Text");
+			string last = value;
+			void Commit()
+			{
+				if (PowerRules.TryParseTime(box.Text, out TimeSpan t))
+				{
+					last = $"{t.Hours:00}:{t.Minutes:00}";
+					box.Text = last;
+					set(last);
+				}
+				else
+				{
+					box.Text = last;
+				}
+			}
+			box.LostKeyboardFocus += (_, _) => Commit();
+			box.KeyDown += (_, e) =>
+			{
+				if (e.Key == Key.Return)
+				{
+					e.Handled = true;
+					Commit();
+				}
+			};
+			return new Border
+			{
+				CornerRadius = new CornerRadius(8.0),
+				BorderThickness = new Thickness(1.0),
+				Child = box
+			}.Res(Border.BackgroundProperty, "Row").Res(Border.BorderBrushProperty, "IslandEdge");
+		}
+
 		void RenderRules()
 		{
 			list.Children.Clear();
 			List<PowerRule> rules = _s.PowerRules ??= new List<PowerRule>();
 			if (rules.Count == 0)
 			{
-				list.Children.Add(PanelParts.Note("No power rules yet. Add a game or app below."));
+				list.Children.Add(PanelParts.Note("No power rules yet. Add an app, a battery level or a schedule below."));
 				return;
 			}
 			foreach (PowerRule rule in rules.ToList())
@@ -2492,7 +2555,7 @@ public sealed class CustomizePanel : Flyout
 				TextBlock title = Ui.Label(titleText, 13.0, "Text", bold: true);
 				title.TextTrimming = TextTrimming.CharacterEllipsis;
 				titleStack.Children.Add(title);
-				TextBlock procLabel = Ui.Label(PowerRules.NormalizeProcess(item.Process) + ".exe", 11.0, "TextFaint");
+				TextBlock procLabel = Ui.Label(PowerRules.Describe(item), 11.0, "TextFaint");
 				procLabel.TextTrimming = TextTrimming.CharacterEllipsis;
 				titleStack.Children.Add(procLabel);
 				head.Children.Add(titleStack);
@@ -2529,10 +2592,67 @@ public sealed class CustomizePanel : Flyout
 				head.Children.Add(removeBtn);
 				inner.Children.Add(head);
 
+				if (item.Trigger == "Battery")
+				{
+					Grid levelRow = new Grid { Margin = new Thickness(0.0, 2.0, 0.0, 4.0) };
+					levelRow.ColumnDefinitions.Add(new ColumnDefinition());
+					levelRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+					TextBlock levelLbl = Ui.Label("Battery below", 11.5, "TextDim");
+					levelLbl.VerticalAlignment = VerticalAlignment.Center;
+					levelRow.Children.Add(levelLbl);
+					Border levelSeg = Ui.Segmented(new string[5] { "10%", "15%", "20%", "30%", "50%" }, item.BatteryBelow + "%", (string level) =>
+					{
+						item.BatteryBelow = int.Parse(level.TrimEnd('%'), CultureInfo.InvariantCulture);
+						procLabel.Text = PowerRules.Describe(item);
+						Save();
+						PowerRules.Sync();
+					});
+					Grid.SetColumn(levelSeg, 1);
+					levelRow.Children.Add(levelSeg);
+					inner.Children.Add(levelRow);
+				}
+				else if (item.Trigger == "Time")
+				{
+					Grid timeRow = new Grid { Margin = new Thickness(0.0, 2.0, 0.0, 4.0) };
+					timeRow.ColumnDefinitions.Add(new ColumnDefinition());
+					timeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+					TextBlock timeLbl = Ui.Label("Between", 11.5, "TextDim");
+					timeLbl.VerticalAlignment = VerticalAlignment.Center;
+					timeRow.Children.Add(timeLbl);
+					StackPanel times = new StackPanel { Orientation = Orientation.Horizontal };
+					times.Children.Add(TimeBox(item.From, (string v) =>
+					{
+						item.From = v;
+						procLabel.Text = PowerRules.Describe(item);
+						Save();
+						PowerRules.Sync();
+					}));
+					TextBlock dash = Ui.Label("to", 11.5, "TextFaint");
+					dash.VerticalAlignment = VerticalAlignment.Center;
+					dash.Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
+					times.Children.Add(dash);
+					times.Children.Add(TimeBox(item.To, (string v) =>
+					{
+						item.To = v;
+						procLabel.Text = PowerRules.Describe(item);
+						Save();
+						PowerRules.Sync();
+					}));
+					Grid.SetColumn(times, 1);
+					timeRow.Children.Add(times);
+					inner.Children.Add(timeRow);
+				}
+
+				(string startText, string endText) = item.Trigger switch
+				{
+					"Battery" => ("While low", "Charging or above"),
+					"Time" => ("During", "After"),
+					_ => ("When opened", "When closed")
+				};
 				Grid openRow = new Grid { Margin = new Thickness(0.0, 2.0, 0.0, 4.0) };
 				openRow.ColumnDefinitions.Add(new ColumnDefinition());
 				openRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-				TextBlock openLbl = Ui.Label("When opened", 11.5, "TextDim");
+				TextBlock openLbl = Ui.Label(startText, 11.5, "TextDim");
 				openLbl.VerticalAlignment = VerticalAlignment.Center;
 				openRow.Children.Add(openLbl);
 				Border openSeg = Ui.Segmented(new string[3] { "Silent", "Balanced", "Turbo" }, item.OnOpen, (string mode) =>
@@ -2548,7 +2668,7 @@ public sealed class CustomizePanel : Flyout
 				Grid closeRow = new Grid();
 				closeRow.ColumnDefinitions.Add(new ColumnDefinition());
 				closeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-				TextBlock closeLbl = Ui.Label("When closed", 11.5, "TextDim");
+				TextBlock closeLbl = Ui.Label(endText, 11.5, "TextDim");
 				closeLbl.VerticalAlignment = VerticalAlignment.Center;
 				closeRow.Children.Add(closeLbl);
 				Border closeSeg = Ui.Segmented(new string[3] { "Silent", "Balanced", "Turbo" }, item.OnClose, (string mode) =>
@@ -2577,6 +2697,27 @@ public sealed class CustomizePanel : Flyout
 				}, "Pick an app or type .exe name", Ui.Label("Choose", 11.5, "AccentText", bold: true));
 				addBtn.Margin = new Thickness(-8.0, 2.0, -4.0, 0.0);
 				pickerHost.Children.Add(addBtn);
+				Border batteryBtn = Ui.Row("", "Add battery rule", () => AddCondition(new PowerRule
+				{
+					Name = "Low battery",
+					Trigger = "Battery",
+					BatteryBelow = 20,
+					OnOpen = "Silent",
+					OnClose = "Balanced"
+				}), "Save power when the battery runs low");
+				batteryBtn.Margin = new Thickness(-8.0, 2.0, -4.0, 0.0);
+				pickerHost.Children.Add(batteryBtn);
+				Border timeBtn = Ui.Row("", "Add schedule rule", () => AddCondition(new PowerRule
+				{
+					Name = "Night",
+					Trigger = "Time",
+					From = "23:00",
+					To = "07:00",
+					OnOpen = "Silent",
+					OnClose = "Balanced"
+				}), "Switch modes at set times every day");
+				timeBtn.Margin = new Thickness(-8.0, 2.0, -4.0, 0.0);
+				pickerHost.Children.Add(timeBtn);
 				return;
 			}
 
@@ -2692,6 +2833,64 @@ public sealed class CustomizePanel : Flyout
 		RenderPicker();
 		page.Children.Add(list);
 		page.Children.Add(pickerHost);
+	}
+
+	private void BackUpSettings()
+	{
+		Dismiss(instant: true);
+		SaveFileDialog dialog = new SaveFileDialog
+		{
+			Title = "Back up Tabby settings",
+			FileName = SettingsBackup.DefaultFileName(),
+			DefaultExt = SettingsBackup.Extension,
+			Filter = "Tabby backup (*" + SettingsBackup.Extension + ")|*" + SettingsBackup.Extension,
+			InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Personal)
+		};
+		if (dialog.ShowDialog() != true)
+		{
+			return;
+		}
+		try
+		{
+			SettingsBackup.Export(_s, dialog.FileName);
+			Notify.Show("Settings backed up", System.IO.Path.GetFileName(dialog.FileName), "backup");
+		}
+		catch (Exception ex)
+		{
+			App.Log(ex);
+			Notify.Show("Backup failed", ex.Message, "backup");
+		}
+	}
+
+	private void RestoreSettings()
+	{
+		Dismiss(instant: true);
+		OpenFileDialog dialog = new OpenFileDialog
+		{
+			Title = "Restore Tabby settings",
+			Filter = "Tabby backup (*" + SettingsBackup.Extension + ")|*" + SettingsBackup.Extension + "|All files (*.*)|*.*",
+			InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Personal)
+		};
+		if (dialog.ShowDialog() != true)
+		{
+			return;
+		}
+		string? problem;
+		try
+		{
+			problem = SettingsBackup.Stage(dialog.FileName);
+		}
+		catch (Exception ex)
+		{
+			App.Log(ex);
+			problem = ex.Message;
+		}
+		if (problem != null)
+		{
+			Notify.Show("Couldn't restore settings", problem, "backup");
+			return;
+		}
+		App.Reload();
 	}
 
 	private Border OpenRow(string glyph, string title, Action open, string? trailing, string? tip)
@@ -4384,8 +4583,21 @@ public sealed class CustomizePanel : Flyout
 	private void FitHeight()
 	{
 		Win32.Display display = _dock.Display;
-		double num = (double)display.Work.Height / Math.Max(0.5, display.Scale);
-		_scroll.Height = Math.Min(500.0, Math.Max(260.0, num - 230.0));
+		double scale = Math.Max(0.5, display.Scale);
+		int barTop = ((_dock.Placed.Height > 0) ? _dock.BarTopPx : display.Work.Bottom);
+		double availDip = Math.Max(280.0, (double)(barTop - display.Bounds.Top) / scale - CardGap - 16.0);
+		Card.MaxHeight = availDip;
+		double headH = 128.0;
+		if (_headWrap != null)
+		{
+			double w = ((!double.IsNaN(Card.Width) && Card.Width > 220.0) ? (Card.Width - 198.0) : 500.0);
+			_headWrap.Measure(new Size(w, double.PositiveInfinity));
+			if (_headWrap.DesiredSize.Height > 0.0)
+			{
+				headH = _headWrap.DesiredSize.Height;
+			}
+		}
+		_scroll.Height = Math.Min(500.0, Math.Max(200.0, availDip - headH - 4.0));
 	}
 
 	protected override void OnOpening()
@@ -4434,6 +4646,7 @@ public sealed class CustomizePanel : Flyout
 		if (flag)
 		{
 			Build();
+			FitHeight();
 		}
 		else if (Snapshot() != _seen)
 		{

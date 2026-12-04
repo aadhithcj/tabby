@@ -528,7 +528,12 @@ public sealed class DockSettings : IDockLayout
 
 	public void Save()
 	{
-		Write(JsonSerializer.Serialize(this, Json));
+		Write(ToJson());
+	}
+
+	public string ToJson()
+	{
+		return JsonSerializer.Serialize(this, Json);
 	}
 
 	internal static bool MigrateScreenKeys(DockSettings s, IReadOnlyList<Win32.Display> displays)

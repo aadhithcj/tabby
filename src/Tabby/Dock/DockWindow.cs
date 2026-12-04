@@ -263,10 +263,22 @@ public sealed class DockWindow : Window
 		get
 		{
 			double scale = Display.Scale;
+			if (_placed.Height <= 0)
+			{
+				if (_barPx > 0)
+				{
+					return Display.Bounds.Bottom - _barPx;
+				}
+				return Display.Work.Bottom;
+			}
+			if (_filled || !L.Minimal)
+			{
+				return _placed.Bottom - _barPx;
+			}
 			using (Ui.UseScale(scale))
 			{
 				Metrics metrics = Metrics.For(L);
-				return _placed.Top + AirPx(scale) * ((!_filled) ? 1 : 2) + (int)Math.Round(Math.Max(0.0, metrics.Bar - metrics.Island) / 2.0 * scale);
+				return _placed.Top + AirPx(scale) + (int)Math.Round(Math.Max(0.0, metrics.Bar - metrics.Island) / 2.0 * scale);
 			}
 		}
 	}
@@ -1632,8 +1644,10 @@ public sealed class DockWindow : Window
 			{
 				TrayHost.SetBounds(reserved);
 			}
+			Flyout.OnDockChanged(this);
 		}
 		_corner?.EnsureVisible(_steppedBack, Display, _placed, _barPx);
+		Flyout.EnsureAbove(this);
 		RefreshWallpaper();
 	}
 
@@ -1826,6 +1840,7 @@ public sealed class DockWindow : Window
 			RepaintAll();
 			Show();
 			Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
+			Flyout.EnsureAbove(this);
 			Guard?.Repaint();
 			_corner?.EnsureVisible(hidden: false, Display, _placed, _barPx);
 		}

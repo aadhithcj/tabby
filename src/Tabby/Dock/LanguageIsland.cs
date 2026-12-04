@@ -39,6 +39,8 @@ public sealed class LanguageIsland : IslandButton, IDisposable
 
 	private nint _target;
 
+	private int _lang = -1;
+
 	protected override MenuEntry? SettingsEntry => IslandButton.WindowsPage("\ue765", "Keyboard settings", "ms-settings:keyboard");
 
 	public static bool Wanted()
@@ -76,10 +78,16 @@ public sealed class LanguageIsland : IslandButton, IDisposable
 			_target = foregroundWindow;
 		}
 		nint keyboardLayout = GetKeyboardLayout(TypingThread(_target));
+		int lang = (int)(keyboardLayout & 0xFFFF);
+		if (lang == _lang && _code.Text.Length > 0)
+		{
+			return;
+		}
+		_lang = lang;
 		string text;
 		try
 		{
-			text = new CultureInfo((int)(keyboardLayout & 0xFFFF)).TwoLetterISOLanguageName.ToUpperInvariant();
+			text = new CultureInfo(lang).TwoLetterISOLanguageName.ToUpperInvariant();
 		}
 		catch (CultureNotFoundException)
 		{

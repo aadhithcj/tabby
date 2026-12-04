@@ -89,6 +89,8 @@ public class Flyout : Window
 
 	private Win32.Rect _placed;
 
+	private double _autoMaxHeight = double.NaN;
+
 	protected Func<bool>? KeepOpen;
 
 	public static Flyout? Open { get; private set; }
@@ -269,6 +271,24 @@ public class Flyout : Window
 		if (open != null && open._dock == dock)
 		{
 			open.Dismiss(instant: true);
+		}
+	}
+
+	public static void OnDockChanged(DockWindow dock)
+	{
+		Flyout? open = Open;
+		if (open != null && open.IsOpen && !open._hiding && open.Dock == dock)
+		{
+			open.Place(growOnly: false);
+		}
+	}
+
+	public static void EnsureAbove(DockWindow dock)
+	{
+		Flyout? open = Open;
+		if (open != null && open.IsOpen && !open._hiding && open._hwnd != 0 && open.Dock == dock)
+		{
+			Win32.SetWindowPos(open._hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
 		}
 	}
 
@@ -495,12 +515,21 @@ public class Flyout : Window
 			_before = num4;
 		}
 		_parked = false;
+		_host.InvalidateMeasure();
 		Place(growOnly: false);
 		if (!IsVisible)
 		{
 			Show();
+			_host.InvalidateMeasure();
 			Place(growOnly: false);
 		}
+		Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
+		{
+			if (IsOpen && !_hiding)
+			{
+				Place(growOnly: false);
+			}
+		}));
 		Perf.Mark("shown");
 		if (_hwnd != 0)
 		{
@@ -551,6 +580,14 @@ public class Flyout : Window
 			DockWindow? dock = Dock;
 			Win32.Display display = dock?.Display ?? Win32.DisplayOf(Win32.PrimaryMonitorHandle());
 			double scale = display.Scale;
+			if (!double.IsNaN(_autoMaxHeight))
+			{
+				if (Card.MaxHeight == _autoMaxHeight)
+				{
+					Card.MaxHeight = double.PositiveInfinity;
+				}
+				_autoMaxHeight = double.NaN;
+			}
 			_host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 			Size desiredSize = _host.DesiredSize;
 			Thickness margin = _host.Margin;
@@ -573,11 +610,33 @@ public class Flyout : Window
 				FrameworkElement anchor = _anchor;
 				num3 = ((anchor == null || !anchor.IsVisible || PresentationSource.FromVisual(anchor) == null) ? ((double)display.Bounds.Left + (double)display.Bounds.Width / 2.0) : anchor.PointToScreen(new Point(anchor.ActualWidth / 2.0, 0.0)).X);
 			}
+			int num6 = dock?.BarTopPx ?? display.Work.Bottom;
 			Win32.Rect bounds = display.Bounds;
+			num6 = Math.Clamp(num6, bounds.Top + (int)Math.Round(60.0 * scale), bounds.Bottom);
+			int numTopMargin = (int)Math.Round(margin.Top * scale);
+			int numBotMargin = (int)Math.Round(margin.Bottom * scale);
+			int numGap = (int)Math.Round(CardGap * scale);
+			int topClear = bounds.Top + (int)Math.Round(8.0 * scale);
+			int maxContentPx = Math.Max((int)Math.Round(120.0 * scale), num6 - numGap - topClear);
+			double maxCardDip = (double)maxContentPx / Math.Max(0.5, scale);
+			if (desiredSize.Height - margin.Top - margin.Bottom > maxCardDip + 0.5)
+			{
+				Card.MaxHeight = maxCardDip;
+				_autoMaxHeight = maxCardDip;
+				_host.InvalidateMeasure();
+				_host.Measure(new Size(double.PositiveInfinity, maxCardDip + margin.Top + margin.Bottom));
+				desiredSize = _host.DesiredSize;
+				num = (int)Math.Ceiling(desiredSize.Width * scale);
+				num2 = (int)Math.Ceiling(desiredSize.Height * scale);
+			}
+			int maxWinH = maxContentPx + numTopMargin + numBotMargin;
+			if (num2 > maxWinH)
+			{
+				num2 = maxWinH;
+			}
 			int num4 = bounds.Left - (int)Math.Round(margin.Left * scale) + (int)Math.Round(8.0 * scale);
 			int num5 = Math.Clamp(max: Math.Max(num4, bounds.Right - num + (int)Math.Round(margin.Right * scale) - (int)Math.Round(8.0 * scale)), value: (int)Math.Round(num3 - (double)num / 2.0), min: num4);
-			int num6 = dock?.BarTopPx ?? display.Work.Bottom;
-			int num7 = num6 - (int)Math.Round(CardGap * scale) + (int)Math.Round(margin.Bottom * scale);
+			int num7 = num6 - numGap + numBotMargin;
 			Win32.Rect rect = new Win32.Rect
 			{
 				Left = num5,
