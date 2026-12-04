@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Controls;
 
 namespace Tabby.Dock;
@@ -158,6 +160,14 @@ public static class TrayApps
 
 	public static void Send(TrayIcon icon, TrayHost.Press press, DockWindow? from)
 	{
+		if (icon.CallbackMessage == 0)
+		{
+			if (press == TrayHost.Press.Left || press == TrayHost.Press.Double)
+			{
+				OpenOwner(icon);
+			}
+			return;
+		}
 		DockWindow dockWindow = from ?? DockWindow.Current;
 		if (dockWindow != null)
 		{
@@ -165,6 +175,78 @@ public static class TrayApps
 		}
 		TrayHost.Send(icon, press);
 	}
+
+	// Icons found through Windows' own records (the app never told Tabby how to click them):
+	// bring the app forward, or start it again so a single-instance app shows itself.
+	private static void OpenOwner(TrayIcon icon)
+	{
+		Win32.GetWindowThreadProcessId(icon.Window, out var pid);
+		if (pid == 0)
+		{
+			return;
+		}
+		nint best = 0;
+		Win32.EnumWindows((nint hwnd, nint _) =>
+		{
+			Win32.GetWindowThreadProcessId(hwnd, out var owner);
+			if (owner == pid && Win32.IsWindowVisible(hwnd) && GetWindow(hwnd, 4u) == 0 && GetWindowTextLength(hwnd) > 0)
+			{
+				best = hwnd;
+				return false;
+			}
+			return true;
+		}, 0);
+		if (best != 0)
+		{
+			Win32.Activate(best);
+			return;
+		}
+		string? aumid = AppUserModelId(pid);
+		if (aumid != null)
+		{
+			SystemState.Open("shell:AppsFolder\\" + aumid);
+			return;
+		}
+		string? path = Win32.ProcessPath(pid);
+		if (path != null)
+		{
+			SystemState.Open(path);
+		}
+	}
+
+	private static string? AppUserModelId(uint pid)
+	{
+		nint process = OpenProcess(4096u, inherit: false, pid);
+		if (process == 0)
+		{
+			return null;
+		}
+		try
+		{
+			int length = 256;
+			StringBuilder id = new StringBuilder(length);
+			return (GetApplicationUserModelId(process, ref length, id) == 0) ? id.ToString() : null;
+		}
+		finally
+		{
+			CloseHandle(process);
+		}
+	}
+
+	[DllImport("user32.dll")]
+	private static extern nint GetWindow(nint hwnd, uint cmd);
+
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+	private static extern int GetWindowTextLength(nint hwnd);
+
+	[DllImport("kernel32.dll")]
+	private static extern nint OpenProcess(uint access, bool inherit, uint pid);
+
+	[DllImport("kernel32.dll")]
+	private static extern bool CloseHandle(nint handle);
+
+	[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+	private static extern int GetApplicationUserModelId(nint process, ref int length, StringBuilder id);
 
 	public static StackPanel Tip(TrayIcon icon)
 	{

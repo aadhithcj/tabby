@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -416,21 +418,64 @@ public sealed class LauncherPanel : Flyout
 	private void TileMenu(AppItem app, Border anchor, ImageSource? icon)
 	{
 		bool flag = IsPinned(app);
-		InlineMenu(anchor, new _003C_003Ez__ReadOnlyArray<(string, string, string, Action)>(new (string, string, string, Action)[3]
+		bool setting = app.Launch.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase);
+		string? exe = (!setting && app.Path != null && File.Exists(app.Path)) ? app.Path : null;
+		List<(string, string, string, Action)> items = new List<(string, string, string, Action)>
 		{
 			("\ue768", "Open", null, () =>
 			{
 				Launch(app);
-			}),
-			(flag ? "\ue77a" : "\ue718", flag ? "Unpin from Tabby" : "Pin to Tabby", null, () =>
+			})
+		};
+		if (exe != null)
+		{
+			items.Add(("\ue7ef", "Run as administrator", null, () =>
 			{
-				TogglePin(app);
-			}),
-			("\ue840", "Pin to dock", null, () =>
+				RunAsAdmin(app, exe);
+			}));
+		}
+		items.Add((flag ? "\ue77a" : "\ue718", flag ? "Unpin from Tabby" : "Pin to Tabby", null, () =>
+		{
+			TogglePin(app);
+		}));
+		if (!setting)
+		{
+			items.Add(("\ue840", "Pin to dock", null, () =>
 			{
 				AppsIsland.Pin(app);
-			})
-		}));
+			}));
+		}
+		if (exe != null)
+		{
+			items.Add(("\ue838", "Open file location", null, () =>
+			{
+				Dismiss();
+				SystemState.ShowInFolder(exe);
+			}));
+		}
+		InlineMenu(anchor, items);
+	}
+
+	private void RunAsAdmin(AppItem app, string exe)
+	{
+		Dismiss();
+		Settings.RecordLaunch(app.Launch);
+		try
+		{
+			Process.Start(new ProcessStartInfo(exe)
+			{
+				UseShellExecute = true,
+				Verb = "runas",
+				WorkingDirectory = System.IO.Path.GetDirectoryName(exe) ?? ""
+			});
+		}
+		catch (Win32Exception)
+		{
+		}
+		catch (Exception ex)
+		{
+			App.Log(ex);
+		}
 	}
 
 	private static bool IsPinned(AppItem app)

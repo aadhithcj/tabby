@@ -40,6 +40,22 @@ public static class TrayHost
 		public int Message;
 
 		public long Order;
+
+		public bool Discovered;
+	}
+
+	private sealed record KnownIcon(string Exe, uint Uid, Guid Guid, string Tip, string SubKey);
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct NotifyIconIdentifier
+	{
+		public int Size;
+
+		public nint Window;
+
+		public uint Id;
+
+		public Guid Guid;
 	}
 
 	public enum Press
@@ -116,6 +132,10 @@ public static class TrayHost
 	private static int _startupRetries;
 
 	private static bool _announceDue;
+
+	private static long _lastDiscover;
+
+	private static readonly Dictionary<uint, string?> DiscoverPaths = new Dictionary<uint, string?>();
 
 	private static IReadOnlyList<TrayIcon>? _latest;
 
@@ -496,6 +516,7 @@ public static class TrayHost
 		{
 			value.Window = num2;
 		}
+		value.Discovered = false;
 		value.Id = num3;
 		value.Message = num;
 		value.Flags = num4;
@@ -613,6 +634,215 @@ public static class TrayHost
 		{
 			_announceDue = false;
 			Announce();
+		}
+		long discoverEvery = (now - _startedAt < 120000) ? 5000 : 30000;
+		if (!_aside && now - _startedAt > 3000 && now - _lastAnnounce > 2500 && now - _lastDiscover > discoverEvery)
+		{
+			_lastDiscover = now;
+			try
+			{
+				Discover();
+			}
+			catch (Exception ex)
+			{
+				App.Log(ex);
+			}
+		}
+	}
+
+	// Apps that registered with Explorer before Tabby's tray existed, and ignore "TaskbarCreated",
+	// never reach Tabby. Windows keeps a record of every tray icon under NotifyIconSettings, so match
+	// those records against running processes and keep the ones Explorer confirms are live.
+	private static void Discover()
+	{
+		List<KnownIcon> known = ReadKnownIcons();
+		uint ownPid = (uint)Environment.ProcessId;
+		HashSet<uint> capturedPids = new HashSet<uint>();
+		foreach (Entry e in Entries.Values)
+		{
+			if (!e.Discovered)
+			{
+				Win32.GetWindowThreadProcessId(e.Window, out uint pid);
+				capturedPids.Add(pid);
+			}
+		}
+		Dictionary<uint, List<nint>> windowsByPid = new Dictionary<uint, List<nint>>();
+		Win32.EnumWindowsProc collect = (nint hwnd, nint _) =>
+		{
+			Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+			if (pid != 0 && pid != ownPid && !capturedPids.Contains(pid))
+			{
+				if (!windowsByPid.TryGetValue(pid, out List<nint> list))
+				{
+					list = (windowsByPid[pid] = new List<nint>());
+				}
+				list.Add(hwnd);
+			}
+			return true;
+		};
+		Win32.EnumWindows(collect, 0);
+		nint msgOnly = 0;
+		while ((msgOnly = Win32.FindWindowEx((nint)(-3), msgOnly, null, null)) != 0)
+		{
+			collect(msgOnly, 0);
+		}
+		HashSet<string> confirmed = new HashSet<string>();
+		bool changed = false;
+		foreach (var (pid, windows) in windowsByPid)
+		{
+			if (!DiscoverPaths.TryGetValue(pid, out string? path))
+			{
+				path = (DiscoverPaths[pid] = Win32.ProcessPath(pid));
+			}
+			string? file = (path == null) ? ProcessFile(pid) : null;
+			foreach (KnownIcon icon in known)
+			{
+				bool samePath = path != null && string.Equals(icon.Exe, path, StringComparison.OrdinalIgnoreCase);
+				// Processes running as SYSTEM (like NVIDIA's display container) hide their path, so fall back to the file name.
+				bool sameName = file != null && string.Equals(Path.GetFileName(icon.Exe), file, StringComparison.OrdinalIgnoreCase);
+				if (!samePath && !sameName)
+				{
+					continue;
+				}
+				foreach (nint window in windows)
+				{
+					if (!IsLive(window, icon))
+					{
+						continue;
+					}
+					string key = (icon.Guid != Guid.Empty) ? ("g" + icon.Guid.ToString("N")) : $"{window:X}:{icon.Uid}";
+					confirmed.Add(key);
+					if (!Entries.ContainsKey(key))
+					{
+						Entries[key] = new Entry
+						{
+							Key = key,
+							Window = window,
+							Id = icon.Uid,
+							Tip = icon.Tip,
+							Image = Snapshot(icon.SubKey),
+							Discovered = true,
+							Order = ++_order
+						};
+						changed = true;
+					}
+					break;
+				}
+			}
+		}
+		foreach (string key in Entries.Where((KeyValuePair<string, Entry> e) => e.Value.Discovered && !confirmed.Contains(e.Key)).Select((KeyValuePair<string, Entry> e) => e.Key).ToList())
+		{
+			Entries.Remove(key);
+			changed = true;
+		}
+		if (DiscoverPaths.Count > 400)
+		{
+			DiscoverPaths.Clear();
+		}
+		if (changed)
+		{
+			Publish();
+		}
+	}
+
+	private static string? ProcessFile(uint pid)
+	{
+		try
+		{
+			using Process process = Process.GetProcessById((int)pid);
+			return process.ProcessName + ".exe";
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	private static bool IsLive(nint window, KnownIcon icon)
+	{
+		NotifyIconIdentifier id = new NotifyIconIdentifier
+		{
+			Size = Marshal.SizeOf<NotifyIconIdentifier>(),
+			Window = window,
+			Id = icon.Uid,
+			Guid = icon.Guid
+		};
+		return Shell_NotifyIconGetRect(ref id, out Win32.Rect _) == 0;
+	}
+
+	private const string NotifyIconSettings = "Control Panel\\NotifyIconSettings";
+
+	private static List<KnownIcon> ReadKnownIcons()
+	{
+		List<KnownIcon> list = new List<KnownIcon>();
+		using Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(NotifyIconSettings);
+		if (root == null)
+		{
+			return list;
+		}
+		foreach (string name in root.GetSubKeyNames())
+		{
+			try
+			{
+				using Microsoft.Win32.RegistryKey key = root.OpenSubKey(name);
+				string exe = ResolveKnownFolder(key?.GetValue("ExecutablePath") as string);
+				if (exe == null)
+				{
+					continue;
+				}
+				uint uid = (key.GetValue("UID") is int u) ? (uint)u : 0u;
+				Guid.TryParse(key.GetValue("IconGuid") as string, out Guid guid);
+				list.Add(new KnownIcon(exe, uid, guid, (key.GetValue("InitialTooltip") as string) ?? "", name));
+			}
+			catch (Exception)
+			{
+			}
+		}
+		return list;
+	}
+
+	private static string? ResolveKnownFolder(string? path)
+	{
+		if (string.IsNullOrEmpty(path))
+		{
+			return null;
+		}
+		if (!path.StartsWith('{'))
+		{
+			return path;
+		}
+		int close = path.IndexOf('}');
+		if (close < 0 || !Guid.TryParse(path.Substring(0, close + 1), out Guid folder) || SHGetKnownFolderPath(in folder, 0u, 0, out nint buffer) != 0)
+		{
+			return null;
+		}
+		try
+		{
+			return Path.Combine(Marshal.PtrToStringUni(buffer) ?? "", path.Substring(close + 1).TrimStart('\\'));
+		}
+		finally
+		{
+			Marshal.FreeCoTaskMem(buffer);
+		}
+	}
+
+	private static ImageSource? Snapshot(string subKey)
+	{
+		try
+		{
+			using Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(NotifyIconSettings + "\\" + subKey);
+			if (!(key?.GetValue("IconSnapshot") is byte[] { Length: > 0 } png))
+			{
+				return null;
+			}
+			using MemoryStream stream = new MemoryStream(png);
+			BitmapFrame frame = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+			frame.Freeze();
+			return frame;
+		}
+		catch (Exception)
+		{
+			return null;
 		}
 	}
 
@@ -760,6 +990,12 @@ public static class TrayHost
 
 	[DllImport("user32.dll")]
 	private static extern bool KillTimer(nint hwnd, nint id);
+
+	[DllImport("shell32.dll")]
+	private static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier id, out Win32.Rect rect);
+
+	[DllImport("shell32.dll")]
+	private static extern int SHGetKnownFolderPath(in Guid id, uint flags, nint token, out nint path);
 
 	[DllImport("user32.dll")]
 	private static extern bool ChangeWindowMessageFilterEx(nint hwnd, uint message, uint action, nint changeFilterStruct);
