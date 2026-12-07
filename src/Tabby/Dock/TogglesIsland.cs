@@ -23,7 +23,7 @@ public sealed class TogglesIsland : Border, IDisposable
 		new ToggleDef("bluetooth", "Bluetooth", "\ue702", "#6E8BFF", "ms-settings:bluetooth", IsAction: false),
 		new ToggleDef("volume", "Volume", "\ue767", "#3FD0C9", "ms-settings:sound", IsAction: false),
 		new ToggleDef("brightness", "Brightness", "\ue706", "#FBBF24", "ms-settings:display", IsAction: false),
-		new ToggleDef("batterysaver", "Battery saver", "\uebc0", "#4ADE80", "ms-settings:batterysaver", IsAction: false),
+		new ToggleDef("batterysaver", "Energy saver", "\uebc0", "#4ADE80", "ms-settings:batterysaver", IsAction: false),
 		new ToggleDef("clipboard", "Clipboard", "\ue77f", "#F59E0B", null, IsAction: false),
 		new ToggleDef("stats", "Stats", "\ue9d9", "#4ADE80", null, IsAction: true),
 		new ToggleDef("airplane", "Airplane mode", "\ue709", "#F59E0B", "ms-settings:network-airplanemode", IsAction: false),
@@ -593,10 +593,7 @@ public sealed class TogglesIsland : Border, IDisposable
 			bool next = !SystemState.IsBatterySaverOn();
 			ring?.SetOn(next, pulse: true);
 			ring?.Pulse();
-			if (!SystemState.SetBatterySaver(next))
-			{
-				SystemState.Open("ms-settings:batterysaver");
-			}
+			SystemState.SetBatterySaver(next);
 			RefreshSystemStates();
 			break;
 		}
@@ -670,9 +667,10 @@ public sealed class TogglesIsland : Border, IDisposable
 
 		var (hasBat, batPct, charging) = SystemState.Battery();
 		bool bsOn = SystemState.IsBatterySaverOn();
-		string bsStatus = (!hasBat ? "No battery" : (bsOn ? "On" : "Off"));
-		string bsHint = (!hasBat ? "Unavailable on desktop" : (bsOn ? "Click to turn off" : (charging ? "Plugged in · click for settings" : "Click to turn on")));
-		SetState("batterysaver", bsOn, !hasBat, "\uebc0", bsStatus, Ui.Tip("Battery saver", hasBat ? (bsOn ? $"On · {batPct}%" : $"Off · {batPct}%") : "No battery", bsHint));
+		bool bsStandby = !hasBat;
+		string bsStatus = (!hasBat ? "No battery" : (bsOn ? "On" : (charging ? "Plugged in" : "Off")));
+		string bsHint = (bsOn ? "Click to turn off" : "Click to turn on");
+		SetState("batterysaver", bsOn, bsStandby, "\uebc0", bsStatus, Ui.Tip("Energy saver", hasBat ? (bsOn ? $"On · {batPct}%" : $"Off · {batPct}%") : "No battery", bsHint));
 
 		bool nightLight = SystemState.IsNightLightOn();
 		SetState("nightlight", nightLight, !nightLight, "\ue793", nightLight ? "On" : "Off", Ui.Tip("Night light", nightLight ? "On · click for settings" : "Off · click for settings"));

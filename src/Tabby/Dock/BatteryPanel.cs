@@ -100,7 +100,7 @@ public sealed class BatteryPanel : Flyout
 		_saverIcon.HorizontalAlignment = HorizontalAlignment.Left;
 		_saverSub = Ui.Label("Extend battery life", 11.5, "TextFaint");
 		_saverSwitch = Ui.Switch(on: false, OnBatterySaverToggled);
-		AutomationProperties.SetName(_saverSwitch, "Battery saver");
+		AutomationProperties.SetName(_saverSwitch, "Energy saver");
 
 		Grid saverGrid = new Grid();
 		saverGrid.ColumnDefinitions.Add(new ColumnDefinition
@@ -117,7 +117,7 @@ public sealed class BatteryPanel : Flyout
 		{
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		saverText.Children.Add(Ui.Label("Battery saver", 13.0, "Text"));
+		saverText.Children.Add(Ui.Label("Energy saver", 13.0, "Text"));
 		saverText.Children.Add(_saverSub);
 		Grid.SetColumn(saverText, 1);
 		saverGrid.Children.Add(saverText);
@@ -163,13 +163,7 @@ public sealed class BatteryPanel : Flyout
 		{
 			return;
 		}
-		if (!SystemState.SetBatterySaver(on))
-		{
-			Update();
-			Dismiss();
-			SystemState.Open("ms-settings:batterysaver");
-			return;
-		}
+		SystemState.SetBatterySaver(on);
 		Update();
 	}
 
@@ -198,12 +192,14 @@ public sealed class BatteryPanel : Flyout
 	{
 		var (flag, num, flag2) = SystemState.Battery();
 		bool saverOn = flag && SystemState.IsBatterySaverOn();
+		bool canToggleSaver = flag;
 		_syncingSaver = true;
 		_saverSwitch.IsChecked = saverOn;
-		_saverSwitch.IsEnabled = flag;
+		_saverSwitch.IsEnabled = canToggleSaver;
+		_saverSwitch.Opacity = (canToggleSaver ? 1.0 : 0.45);
 		_syncingSaver = false;
 		_saverRow.Visibility = (flag ? Visibility.Visible : Visibility.Collapsed);
-		_saverSub.Text = (saverOn ? "Reducing power use" : (flag2 ? "Plugged in · off" : "Extend battery life"));
+		_saverSub.Text = (saverOn ? "Reducing power use" : (flag2 ? "Plugged in · can be turned on" : "Extend battery life"));
 		if (saverOn)
 		{
 			_saverIcon.Foreground = new SolidColorBrush(ThemeManager.Hex("#4ADE80"));
@@ -218,7 +214,11 @@ public sealed class BatteryPanel : Flyout
 			return;
 		}
 		string hex;
-		if (flag2 || num > 50)
+		if (saverOn)
+		{
+			hex = "#FACC15";
+		}
+		else if (flag2 || num > 50)
 		{
 			hex = "#4ADE80";
 		}
@@ -239,7 +239,7 @@ public sealed class BatteryPanel : Flyout
 		}
 		else
 		{
-			text = "On battery";
+			text = (saverOn ? "Energy saver" : "On battery");
 		}
 		status.Text = text;
 		TextBlock time = _time;

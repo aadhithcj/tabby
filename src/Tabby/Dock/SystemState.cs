@@ -17,6 +17,7 @@ using Windows.Devices.Radios;
 using Windows.Networking.Connectivity;
 using Windows.Networking.NetworkOperators;
 using Windows.Networking.Vpn;
+using Windows.System.Power;
 
 namespace Tabby.Dock;
 
@@ -615,11 +616,125 @@ public static class SystemState
 
 	private static readonly Guid SubEnergySaver = new Guid("de830923-a562-41af-a086-e3a2c6bad2da");
 
-	private static readonly Guid EsBattThreshold = new Guid("e69653ca-cf7f-4f05-aa73-cb833fa9064e");
+	private static readonly Guid EsBattThreshold = new Guid("e69653ca-cf7f-4f05-aa73-cb833fa90ad4");
+
+	// Windows 11 "Energy saver" - the Quick Settings / taskbar toggle, and the "Always use energy
+	// saver" switch in Settings - is owned by the user-mode power orchestrator. Its state lives in
+	// HKLM\SYSTEM\CurrentControlSet\Control\Power\EnergySaverState (1 = on, 2 = off). Settings flips
+	// it by publishing this WNF state; a plain process may do the same. The legacy
+	// ESBATTTHRESHOLD/ESPOLICY pair only drives auto-battery-saver on DC and does not touch it.
+	private const string PowerKeyPath = "SYSTEM\\CurrentControlSet\\Control\\Power";
+
+	private const ulong WnfEnergySaverState = 0x41C6013DA3BC3075UL;
+
+	private const int EnergySaverOn = 1;
+
+	private const int EnergySaverOff = 2;
 
 	private static uint? _savedBatteryThreshold;
 
+	private static int _batterySaverHooked;
+
+	private static Timer? _saverWatch;
+
+	private static int? _saverWatchLast;
+
 	public static event Action? BatterySaverChanged;
+
+	private static void EnsureBatterySaverWatch()
+	{
+		if (Interlocked.Exchange(ref _batterySaverHooked, 1) != 0)
+		{
+			return;
+		}
+		try
+		{
+			PowerManager.EnergySaverStatusChanged += (_, _) => BatterySaverChanged?.Invoke();
+		}
+		catch (Exception)
+		{
+		}
+		try
+		{
+			SystemEvents.PowerModeChanged += (_, _) => BatterySaverChanged?.Invoke();
+		}
+		catch (Exception)
+		{
+		}
+		// The WinRT/SystemEvents signals above are stale on current builds, so also poll the real
+		// registry state to notice the taskbar/Settings toggle changing it behind our back.
+		try
+		{
+			_saverWatchLast = ReadEnergySaverState();
+			_saverWatch = new Timer(delegate
+			{
+				int? state = ReadEnergySaverState();
+				if (state != _saverWatchLast)
+				{
+					_saverWatchLast = state;
+					if (state.HasValue)
+					{
+						BatterySaverChanged?.Invoke();
+					}
+				}
+			}, null, 1200, 1200);
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static int? ReadEnergySaverState()
+	{
+		try
+		{
+			using RegistryKey? key = Registry.LocalMachine.OpenSubKey(PowerKeyPath);
+			if (key?.GetValue("EnergySaverState") is int value)
+			{
+				return value;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return null;
+	}
+
+	private static bool PublishEnergySaverState(bool on)
+	{
+		nint buffer = 0;
+		try
+		{
+			buffer = Marshal.AllocHGlobal(4);
+			Marshal.WriteInt32(buffer, on ? EnergySaverOn : EnergySaverOff);
+			return RtlPublishWnfStateData(WnfEnergySaverState, 0, buffer, 4u, 0) == 0;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+		finally
+		{
+			if (buffer != 0)
+			{
+				Marshal.FreeHGlobal(buffer);
+			}
+		}
+	}
+
+	private static int? WaitForEnergySaverState(bool on)
+	{
+		for (int i = 0; i < 30; i++)
+		{
+			int? state = ReadEnergySaverState();
+			if (state.HasValue && ((state.Value == EnergySaverOn) == on))
+			{
+				return state;
+			}
+			Thread.Sleep(10);
+		}
+		return ReadEnergySaverState();
+	}
 
 	public static int BatterySecondsLeft()
 	{
@@ -632,10 +747,52 @@ public static class SystemState
 
 	public static bool IsBatterySaverOn()
 	{
-		return Win32.GetSystemPowerStatus(out var status) && (status.Reserved & 1) != 0;
+		EnsureBatterySaverWatch();
+		// Current Windows 11 builds only mirror the taskbar "Energy saver" here.
+		if (ReadEnergySaverState() is int state)
+		{
+			if (state == EnergySaverOn)
+			{
+				return true;
+			}
+			if (state == EnergySaverOff)
+			{
+				return false;
+			}
+		}
+		if (Win32.GetSystemPowerStatus(out var status) && (status.Reserved & 1) != 0)
+		{
+			return true;
+		}
+		try
+		{
+			return PowerManager.EnergySaverStatus == EnergySaverStatus.On;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
 	}
 
 	public static bool SetBatterySaver(bool on)
+	{
+		EnsureBatterySaverWatch();
+		// Matches the Windows taskbar toggle: works on battery and while plugged in, and is the
+		// same state the "Always use energy saver" option in Settings shows.
+		if (ReadEnergySaverState().HasValue && PublishEnergySaverState(on))
+		{
+			int? applied = WaitForEnergySaverState(on);
+			if (applied.HasValue)
+			{
+				_saverWatchLast = applied;
+				BatterySaverChanged?.Invoke();
+				return (applied.Value == EnergySaverOn) == on;
+			}
+		}
+		return SetBatterySaverLegacy(on);
+	}
+
+	private static bool SetBatterySaverLegacy(bool on)
 	{
 		var (hasBattery, percent, _) = Battery();
 		if (!hasBattery)
@@ -711,6 +868,9 @@ public static class SystemState
 
 	[DllImport("kernel32.dll")]
 	private static extern nint LocalFree(nint hMem);
+
+	[DllImport("ntdll.dll")]
+	private static extern int RtlPublishWnfStateData(ulong stateName, nint typeId, nint buffer, uint length, nint explicitScope);
 
 	public static void ShowInFolder(string path)
 	{

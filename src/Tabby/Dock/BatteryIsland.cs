@@ -1,10 +1,11 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace Tabby.Dock;
 
@@ -65,7 +66,19 @@ public sealed class BatteryIsland : IslandButton, IDisposable
 			Update();
 		};
 		_tick.Start();
+		SystemState.BatterySaverChanged += OnBatterySaverChanged;
+		SystemEvents.PowerModeChanged += OnPowerModeChanged;
 		Update();
+	}
+
+	private void OnBatterySaverChanged()
+	{
+		Dispatcher.BeginInvoke(new Action(Update));
+	}
+
+	private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+	{
+		Dispatcher.BeginInvoke(new Action(Update));
 	}
 
 	protected override void OnClick()
@@ -78,12 +91,13 @@ public sealed class BatteryIsland : IslandButton, IDisposable
 		var (flag, num, flag2) = SystemState.Battery();
 		if (flag)
 		{
+			bool saverOn = SystemState.IsBatterySaverOn();
 			string hex;
-			if (flag2)
+			if (saverOn)
 			{
-				hex = "#4ADE80";
+				hex = "#FACC15";
 			}
-			else if (num > 50)
+			else if (flag2 || num > 50)
 			{
 				hex = "#4ADE80";
 			}
@@ -95,14 +109,30 @@ public sealed class BatteryIsland : IslandButton, IDisposable
 			_arc.Stroke = new SolidColorBrush(color);
 			_arc.Data = Ui.Arc(_ring, Ui.Stroke(2.6), (double)num / 100.0);
 			_percent.Text = num.ToString(CultureInfo.CurrentCulture);
-			_bolt.Visibility = ((!flag2) ? Visibility.Collapsed : Visibility.Visible);
-			_bolt.Fill = new SolidColorBrush(color);
-			ToolTip = Ui.Tip($"Battery {num}%", flag2 ? "Charging" : "On battery", "Click for details");
+			if (flag2)
+			{
+				_bolt.Text = "\ue945";
+				_bolt.Visibility = Visibility.Visible;
+				_bolt.Fill = new SolidColorBrush(color);
+			}
+			else if (saverOn)
+			{
+				_bolt.Text = "\uebc0";
+				_bolt.Visibility = Visibility.Visible;
+				_bolt.Fill = new SolidColorBrush(color);
+			}
+			else
+			{
+				_bolt.Visibility = Visibility.Collapsed;
+			}
+			ToolTip = Ui.Tip($"Battery {num}%", flag2 ? (saverOn ? "Charging · Energy saver on" : "Charging") : (saverOn ? "On battery · Energy saver on" : "On battery"), "Click for details");
 		}
 	}
 
 	public void Dispose()
 	{
 		_tick.Stop();
+		SystemState.BatterySaverChanged -= OnBatterySaverChanged;
+		SystemEvents.PowerModeChanged -= OnPowerModeChanged;
 	}
 }
