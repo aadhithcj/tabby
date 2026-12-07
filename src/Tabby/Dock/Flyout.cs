@@ -274,6 +274,12 @@ public class Flyout : Window
 		}
 	}
 
+	public static bool IsOpenFor(DockWindow dock)
+	{
+		Flyout? open = Open;
+		return open != null && open.IsOpen && !open._hiding && open.Dock == dock;
+	}
+
 	public static void OnDockChanged(DockWindow dock)
 	{
 		Flyout? open = Open;
@@ -715,6 +721,7 @@ public class Flyout : Window
 			if (generation == _generation)
 			{
 				_hiding = false;
+				DockWindow? dock = Dock;
 				if (!Reusable)
 				{
 					Close();
@@ -729,6 +736,7 @@ public class Flyout : Window
 				{
 					Park();
 				}
+				dock?.OnFlyoutClosed();
 			}
 		}
 	}

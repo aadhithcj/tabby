@@ -415,10 +415,15 @@ public sealed class LauncherPanel : Flyout
 		}
 	}
 
-	private void TileMenu(AppItem app, Border anchor, ImageSource? icon)
+	private async void TileMenu(AppItem app, Border anchor, ImageSource? icon)
 	{
 		bool flag = IsPinned(app);
 		bool setting = app.Launch.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase);
+		AppUninstall.Target? uninstall = setting ? null : await Task.Run(() => AppUninstall.Find(app));
+		if (!IsOpen)
+		{
+			return;
+		}
 		string? exe = (!setting && app.Path != null && File.Exists(app.Path)) ? app.Path : null;
 		List<(string, string, string, Action)> items = new List<(string, string, string, Action)>
 		{
@@ -453,7 +458,34 @@ public sealed class LauncherPanel : Flyout
 				SystemState.ShowInFolder(exe);
 			}));
 		}
+		if (uninstall != null)
+		{
+			items.Add(("", "Uninstall", null, () =>
+			{
+				Uninstall(uninstall);
+			}));
+		}
 		InlineMenu(anchor, items);
+	}
+
+	private async void Uninstall(AppUninstall.Target target)
+	{
+		Dismiss();
+		if (target.PackageFullName != null && MessageBox.Show("Uninstall " + target.Name + "?\n\nThe app and its data on this PC will be removed.", "Uninstall", MessageBoxButton.OKCancel, MessageBoxImage.None, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+		{
+			return;
+		}
+		string? problem = await AppUninstall.Run(target);
+		if (problem != null)
+		{
+			Notify.Show("Couldn't uninstall " + target.Name, problem, "uninstall");
+		}
+		else if (target.PackageFullName != null)
+		{
+			Notify.Show(target.Name + " uninstalled", "It's been removed from this PC.", "uninstall");
+			AppCatalog.Refresh();
+			_all = Array.Empty<AppItem>();
+		}
 	}
 
 	private void RunAsAdmin(AppItem app, string exe)

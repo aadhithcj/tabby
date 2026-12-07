@@ -328,8 +328,13 @@ public static class TrayHost
 		};
 		Win32.EnumWindows(visit, 0);
 		nint msgOnly = 0;
-		while ((msgOnly = Win32.FindWindowEx((nint)(-3), msgOnly, null, null)) != 0)
+		for (int guard = 0; guard < 8192; guard++)
 		{
+			msgOnly = Win32.FindWindowEx((nint)(-3), msgOnly, null, null);
+			if (msgOnly == 0)
+			{
+				break;
+			}
 			visit(msgOnly, 0);
 		}
 		foreach (Process process in Process.GetProcesses())

@@ -1,9 +1,12 @@
 using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace Tabby.Dock;
 
@@ -18,6 +21,16 @@ public sealed class BatteryPanel : Flyout
 	private readonly TextBlock _time;
 
 	private Border _modes = new Border();
+
+	private readonly Border _saverRow;
+
+	private readonly TextBlock _saverIcon;
+
+	private readonly TextBlock _saverSub;
+
+	private readonly ToggleButton _saverSwitch;
+
+	private bool _syncingSaver;
 
 	private readonly StackPanel _root = new StackPanel();
 
@@ -82,6 +95,44 @@ public sealed class BatteryPanel : Flyout
 		textBlock.Margin = new Thickness(2.0, 18.0, 0.0, 8.0);
 		_root.Children.Add(textBlock);
 		_root.Children.Add(_modes);
+
+		_saverIcon = Ui.Icon("\uebc0", 15.0, "TextDim");
+		_saverIcon.HorizontalAlignment = HorizontalAlignment.Left;
+		_saverSub = Ui.Label("Extend battery life", 11.5, "TextFaint");
+		_saverSwitch = Ui.Switch(on: false, OnBatterySaverToggled);
+		AutomationProperties.SetName(_saverSwitch, "Battery saver");
+
+		Grid saverGrid = new Grid();
+		saverGrid.ColumnDefinitions.Add(new ColumnDefinition
+		{
+			Width = new GridLength(28.0)
+		});
+		saverGrid.ColumnDefinitions.Add(new ColumnDefinition());
+		saverGrid.ColumnDefinitions.Add(new ColumnDefinition
+		{
+			Width = GridLength.Auto
+		});
+		saverGrid.Children.Add(_saverIcon);
+		StackPanel saverText = new StackPanel
+		{
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		saverText.Children.Add(Ui.Label("Battery saver", 13.0, "Text"));
+		saverText.Children.Add(_saverSub);
+		Grid.SetColumn(saverText, 1);
+		saverGrid.Children.Add(saverText);
+		Grid.SetColumn(_saverSwitch, 2);
+		saverGrid.Children.Add(_saverSwitch);
+
+		_saverRow = new Border
+		{
+			CornerRadius = new CornerRadius(10.0),
+			Padding = new Thickness(12.0, 9.0, 10.0, 9.0),
+			Margin = new Thickness(0.0, 8.0, 0.0, 0.0),
+			Child = saverGrid
+		}.Res(Border.BackgroundProperty, "Field");
+		_root.Children.Add(_saverRow);
+
 		_root.Children.Add(PanelParts.Link("Power & battery settings", () =>
 		{
 			Dismiss();
@@ -95,11 +146,41 @@ public sealed class BatteryPanel : Flyout
 		Shown += () =>
 		{
 			_tick.Start();
+			SystemState.BatterySaverChanged += OnBatterySaverChanged;
+			SystemEvents.PowerModeChanged += OnPowerModeChanged;
 		};
 		Dismissed += () =>
 		{
 			_tick.Stop();
+			SystemState.BatterySaverChanged -= OnBatterySaverChanged;
+			SystemEvents.PowerModeChanged -= OnPowerModeChanged;
 		};
+	}
+
+	private void OnBatterySaverToggled(bool on)
+	{
+		if (_syncingSaver)
+		{
+			return;
+		}
+		if (!SystemState.SetBatterySaver(on))
+		{
+			Update();
+			Dismiss();
+			SystemState.Open("ms-settings:batterysaver");
+			return;
+		}
+		Update();
+	}
+
+	private void OnBatterySaverChanged()
+	{
+		Dispatcher.BeginInvoke(new Action(Update));
+	}
+
+	private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+	{
+		Dispatcher.BeginInvoke(new Action(Update));
 	}
 
 	protected override void OnOpening()
@@ -116,6 +197,21 @@ public sealed class BatteryPanel : Flyout
 	private void Update()
 	{
 		var (flag, num, flag2) = SystemState.Battery();
+		bool saverOn = flag && SystemState.IsBatterySaverOn();
+		_syncingSaver = true;
+		_saverSwitch.IsChecked = saverOn;
+		_saverSwitch.IsEnabled = flag;
+		_syncingSaver = false;
+		_saverRow.Visibility = (flag ? Visibility.Visible : Visibility.Collapsed);
+		_saverSub.Text = (saverOn ? "Reducing power use" : (flag2 ? "Plugged in · off" : "Extend battery life"));
+		if (saverOn)
+		{
+			_saverIcon.Foreground = new SolidColorBrush(ThemeManager.Hex("#4ADE80"));
+		}
+		else
+		{
+			_saverIcon.Res(TextBlock.ForegroundProperty, "TextDim");
+		}
 		if (!flag)
 		{
 			_status.Text = "No battery";

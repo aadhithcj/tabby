@@ -613,6 +613,14 @@ public static class SystemState
 		return (HasBattery: true, Percent: Math.Min(100, (int)status.Percent), Charging: status.AcLine == 1);
 	}
 
+	private static readonly Guid SubEnergySaver = new Guid("de830923-a562-41af-a086-e3a2c6bad2da");
+
+	private static readonly Guid EsBattThreshold = new Guid("e69653ca-cf7f-4f05-aa73-cb833fa9064e");
+
+	private static uint? _savedBatteryThreshold;
+
+	public static event Action? BatterySaverChanged;
+
 	public static int BatterySecondsLeft()
 	{
 		if (!Win32.GetSystemPowerStatus(out var status) || status.LifeTime == uint.MaxValue)
@@ -621,6 +629,88 @@ public static class SystemState
 		}
 		return (int)Math.Min(2147483647u, status.LifeTime);
 	}
+
+	public static bool IsBatterySaverOn()
+	{
+		return Win32.GetSystemPowerStatus(out var status) && (status.Reserved & 1) != 0;
+	}
+
+	public static bool SetBatterySaver(bool on)
+	{
+		var (hasBattery, percent, _) = Battery();
+		if (!hasBattery)
+		{
+			return false;
+		}
+		try
+		{
+			if (PowerGetActiveScheme(0, out nint ptr) != 0 || ptr == 0)
+			{
+				return false;
+			}
+			Guid scheme;
+			try
+			{
+				scheme = Marshal.PtrToStructure<Guid>(ptr);
+			}
+			finally
+			{
+				LocalFree(ptr);
+			}
+			Guid sub = SubEnergySaver;
+			Guid setting = EsBattThreshold;
+			if (on)
+			{
+				if (PowerReadDCValueIndex(0, ref scheme, ref sub, ref setting, out uint prev) == 0 && prev < 100)
+				{
+					_savedBatteryThreshold = prev;
+				}
+				if (PowerWriteDCValueIndex(0, ref scheme, ref sub, ref setting, 100u) != 0)
+				{
+					return false;
+				}
+				PowerWriteACValueIndex(0, ref scheme, ref sub, ref setting, 100u);
+			}
+			else
+			{
+				uint off = (_savedBatteryThreshold is uint saved && (percent <= 0 || percent > saved)) ? saved : 0u;
+				if (PowerWriteDCValueIndex(0, ref scheme, ref sub, ref setting, off) != 0)
+				{
+					return false;
+				}
+				PowerWriteACValueIndex(0, ref scheme, ref sub, ref setting, off);
+			}
+			if (PowerSetActiveScheme(0, ref scheme) != 0)
+			{
+				return false;
+			}
+			bool active = IsBatterySaverOn();
+			BatterySaverChanged?.Invoke();
+			return active == on;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	[DllImport("powrprof.dll")]
+	private static extern uint PowerGetActiveScheme(nint userRootPowerKey, out nint activePolicyGuid);
+
+	[DllImport("powrprof.dll")]
+	private static extern uint PowerReadDCValueIndex(nint rootPowerKey, ref Guid schemeGuid, ref Guid subGroupGuid, ref Guid settingGuid, out uint dcValueIndex);
+
+	[DllImport("powrprof.dll")]
+	private static extern uint PowerWriteDCValueIndex(nint rootPowerKey, ref Guid schemeGuid, ref Guid subGroupGuid, ref Guid settingGuid, uint dcValueIndex);
+
+	[DllImport("powrprof.dll")]
+	private static extern uint PowerWriteACValueIndex(nint rootPowerKey, ref Guid schemeGuid, ref Guid subGroupGuid, ref Guid settingGuid, uint acValueIndex);
+
+	[DllImport("powrprof.dll")]
+	private static extern uint PowerSetActiveScheme(nint userRootPowerKey, ref Guid schemeGuid);
+
+	[DllImport("kernel32.dll")]
+	private static extern nint LocalFree(nint hMem);
 
 	public static void ShowInFolder(string path)
 	{

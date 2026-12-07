@@ -10,8 +10,14 @@ public static class ReleaseNotes
 
 	public sealed record Release(string Version, string Tagline, Highlight[] Highlights, string[] Fixes);
 
-	public static readonly Release[] All = new Release[1]
+	public static readonly Release[] All = new Release[2]
 	{
+		new Release("0.1.9", "More of your PC, one right-click away.", new Highlight[3]
+		{
+			new Highlight("", "#2EE6C5", "Do more from search", "Right-click an app to run it as administrator, open its file location, or uninstall it."),
+			new Highlight("", "#5EC8F2", "Smarter power rules", "Switch modes on low battery or on a schedule, not just when an app opens."),
+			new Highlight("", "#3DD9B3", "Back up your setup", "Save every setting to one file and restore it later from Customize → Behavior.")
+		}, new string[3] { "The tray now shows apps that started before Tabby did.", "Panels size themselves to the space above the dock.", "Lighter background work when power rules aren't in use." }),
 		new Release("0.1.8", "Tabby is your own taskbar: glassy, quick, and ready for new tricks.", new Highlight[3]
 		{
 			new Highlight("\ue721", "#2EE6C5", "Everything in one search", "Apps, files, folders, settings, open windows, sums and quick commands, all from the Windows key."),

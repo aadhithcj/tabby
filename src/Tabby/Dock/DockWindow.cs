@@ -80,6 +80,8 @@ public sealed class DockWindow : Window
 
 	private bool _steppedBack;
 
+	private bool _peeking;
+
 	private double _builtScale;
 
 	private Win32.Rect _pillArea;
@@ -107,6 +109,11 @@ public sealed class DockWindow : Window
 	private readonly DispatcherTimer _safety = new DispatcherTimer
 	{
 		Interval = TimeSpan.FromMilliseconds(1500L)
+	};
+
+	private readonly DispatcherTimer _peekWatch = new DispatcherTimer
+	{
+		Interval = TimeSpan.FromMilliseconds(90L)
 	};
 
 	private string _wallKey = "";
@@ -407,7 +414,7 @@ public sealed class DockWindow : Window
 		Win32.AddExStyle(_hwnd, 134217856L, 0L);
 		Win32.ExcludeFromPeek(_hwnd);
 		HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
-		Guard = RenderGuard.Attach(this, IsMain ? "main dock" : ("dock " + Device), () => IsVisible && !_steppedBack && !_handedOver, allowSoftware: true, () =>
+		Guard = RenderGuard.Attach(this, IsMain ? "main dock" : ("dock " + Device), () => IsVisible && (!_steppedBack || _peeking) && !_handedOver, allowSoftware: true, () =>
 		{
 			App.Reload(automatic: true);
 		}, DescribeFront);
@@ -484,9 +491,13 @@ public sealed class DockWindow : Window
 		{
 			CheckFill();
 			CheckFullscreen();
-			_corner?.EnsureVisible(_steppedBack, Display, _placed, _barPx);
+			_corner?.EnsureVisible(_steppedBack && !_peeking, Display, _placed, _barPx);
 		};
 		_safety.Start();
+		_peekWatch.Tick += (object? _, EventArgs _) =>
+		{
+			UpdateFullscreenPeek();
+		};
 		_wallpaperCheck.Tick += (object? _, EventArgs _) =>
 		{
 			RefreshWallpaper();
@@ -712,9 +723,34 @@ public sealed class DockWindow : Window
 
 	public void ToggleLauncher(bool bypassCooldown = false)
 	{
+		bool fromFullscreen = false;
+		if (_steppedBack && !(Flyout.Open is LauncherPanel))
+		{
+			SetFullscreenPeek(show: true);
+			fromFullscreen = true;
+		}
 		Border item = _islands.FirstOrDefault(((Border Island, string Id) i) => i.Id == "logo").Island;
 		FrameworkElement anchor = (FrameworkElement)((item?.Child as FrameworkElement) ?? item ?? ((object)_root) ?? ((object)this));
 		Flyout.Toggle("launcher", anchor, () => new LauncherPanel(), bypassCooldown);
+		if (fromFullscreen && !Flyout.IsOpenFor(this))
+		{
+			SetFullscreenPeek(show: false);
+		}
+	}
+
+	internal void OnFlyoutClosed()
+	{
+		if (!_steppedBack || !_peeking)
+		{
+			return;
+		}
+		Dispatcher.BeginInvoke((Action)(() =>
+		{
+			if (_steppedBack && _peeking && !Flyout.IsOpenFor(this) && !PanelMenu.IsOpen && !PreviewWindow.Showing)
+			{
+				SetFullscreenPeek(show: false);
+			}
+		}));
 	}
 
 	public static DockWindow? OnActiveScreen()
@@ -1646,7 +1682,7 @@ public sealed class DockWindow : Window
 			}
 			Flyout.OnDockChanged(this);
 		}
-		_corner?.EnsureVisible(_steppedBack, Display, _placed, _barPx);
+		_corner?.EnsureVisible(_steppedBack && !_peeking, Display, _placed, _barPx);
 		Flyout.EnsureAbove(this);
 		RefreshWallpaper();
 	}
@@ -1786,7 +1822,7 @@ public sealed class DockWindow : Window
 			return;
 		}
 		_filled = flag;
-		if (_steppedBack || !IsVisible)
+		if ((_steppedBack && !_peeking) || !IsVisible)
 		{
 			ScreensLog.Note(this, $"fill -> {flag} (snapped, hidden)");
 			BeginAnimation(FillProperty, null);
@@ -1820,6 +1856,7 @@ public sealed class DockWindow : Window
 		if (flag != _steppedBack)
 		{
 			_steppedBack = flag;
+			_peeking = false;
 			ScreensLog.Note(this, flag ? $"hide: full screen {Win32.ClassName(cause)} '{Win32.Title(cause)}'" : "show: full screen ended");
 			if (flag)
 			{
@@ -1827,8 +1864,10 @@ public sealed class DockWindow : Window
 				PreviewWindow.Instance.Dismiss();
 				_corner?.Hide();
 				Hide();
+				_peekWatch.Stop();
 				return;
 			}
+			_peekWatch.Stop();
 			BeginAnimation(FillProperty, null);
 			_fillMoving = false;
 			Fill = (_filled ? 1 : 0);
@@ -1843,6 +1882,64 @@ public sealed class DockWindow : Window
 			Flyout.EnsureAbove(this);
 			Guard?.Repaint();
 			_corner?.EnsureVisible(hidden: false, Display, _placed, _barPx);
+		}
+	}
+
+	private void SetFullscreenPeek(bool show)
+	{
+		if (_hwnd == 0 || _handedOver || !_steppedBack)
+		{
+			return;
+		}
+		if (show)
+		{
+			_peekWatch.Start();
+			if (_peeking)
+			{
+				Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
+				Flyout.EnsureAbove(this);
+				return;
+			}
+			_peeking = true;
+			ScreensLog.Note(this, "peek: launcher");
+			BeginAnimation(FillProperty, null);
+			_fillMoving = false;
+			Fill = (_filled ? 1 : 0);
+			_region = new Win32.Rect
+			{
+				Left = -1
+			};
+			UpdateShape();
+			RepaintAll();
+			Show();
+			Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
+			Flyout.EnsureAbove(this);
+			Guard?.Repaint();
+			return;
+		}
+		if (!_peeking)
+		{
+			return;
+		}
+		_peeking = false;
+		_peekWatch.Stop();
+		ScreensLog.Note(this, "hide: full screen launcher closed");
+		Flyout.CloseFor(this);
+		PreviewWindow.Instance.Dismiss();
+		_corner?.Hide();
+		Hide();
+	}
+
+	private void UpdateFullscreenPeek()
+	{
+		if (!_steppedBack || !_peeking || _hwnd == 0 || _handedOver)
+		{
+			_peekWatch.Stop();
+			return;
+		}
+		if (!Flyout.IsOpenFor(this) && !PanelMenu.IsOpen && !PreviewWindow.Showing)
+		{
+			SetFullscreenPeek(false);
 		}
 	}
 
@@ -2152,6 +2249,7 @@ public sealed class DockWindow : Window
 		}
 		Attention.Changed -= PinChanged;
 		_safety.Stop();
+		_peekWatch.Stop();
 		_fillCheck.Stop();
 		_wallpaperCheck.Stop();
 		_corner?.Close();

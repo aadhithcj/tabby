@@ -363,6 +363,16 @@ public sealed class DockSettings : IDockLayout
 			dockSettings.Version = 10;
 			dockSettings.Save();
 		}
+		if (dockSettings.Version < 11)
+		{
+			dockSettings.TogglesMore ??= new List<string>();
+			if (!dockSettings.Toggles.Contains("batterysaver") && !dockSettings.TogglesMore.Contains("batterysaver"))
+			{
+				dockSettings.TogglesMore.Insert(0, "batterysaver");
+			}
+			dockSettings.Version = 11;
+			dockSettings.Save();
+		}
 		dockSettings.TogglesMore ??= new List<string>();
 		dockSettings.TogglesMore = dockSettings.TogglesMore.Where(id => !dockSettings.Toggles.Contains(id)).Distinct().ToList();
 		dockSettings.Usage = new Dictionary<string, AppUsage>(dockSettings.Usage, StringComparer.OrdinalIgnoreCase);
@@ -665,9 +675,9 @@ public sealed class DockSettings : IDockLayout
 		span[5] = "clipboard";
 		span[6] = "dark";
 		span[7] = "lock";
-		Version = 10;
+		Version = 11;
 		Toggles = list;
-		TogglesMore = new List<string> { "stats", "dnd", "nightlight", "vpn", "hotspot", "project", "gamemode", "snip" };
+		TogglesMore = new List<string> { "batterysaver", "stats", "dnd", "nightlight", "vpn", "hotspot", "project", "gamemode", "snip" };
 		PowerRulesEnabled = true;
 		PowerRules = Dock.PowerRules.Defaults();
 		Pinned = new List<PinnedApp>();

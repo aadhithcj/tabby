@@ -16,13 +16,14 @@ namespace Tabby.Dock;
 
 public sealed class TogglesIsland : Border, IDisposable
 {
-	public static readonly ToggleDef[] All = new ToggleDef[21]
+	public static readonly ToggleDef[] All = new ToggleDef[22]
 	{
 		new ToggleDef("wifi", "Wi-Fi", "\ue701", "#4DA3FF", "ms-settings:network-wifi", IsAction: false),
 		new ToggleDef("ethernet", "Ethernet", "\ue839", "#38BDF8", "ms-settings:network-ethernet", IsAction: false),
 		new ToggleDef("bluetooth", "Bluetooth", "\ue702", "#6E8BFF", "ms-settings:bluetooth", IsAction: false),
 		new ToggleDef("volume", "Volume", "\ue767", "#3FD0C9", "ms-settings:sound", IsAction: false),
 		new ToggleDef("brightness", "Brightness", "\ue706", "#FBBF24", "ms-settings:display", IsAction: false),
+		new ToggleDef("batterysaver", "Battery saver", "\uebc0", "#4ADE80", "ms-settings:batterysaver", IsAction: false),
 		new ToggleDef("clipboard", "Clipboard", "\ue77f", "#F59E0B", null, IsAction: false),
 		new ToggleDef("stats", "Stats", "\ue9d9", "#4ADE80", null, IsAction: true),
 		new ToggleDef("airplane", "Airplane mode", "\ue709", "#F59E0B", "ms-settings:network-airplanemode", IsAction: false),
@@ -127,6 +128,8 @@ public sealed class TogglesIsland : Border, IDisposable
 		NetworkChange.NetworkAvailabilityChanged += OnNetwork;
 		SystemEvents.UserPreferenceChanged += OnPreference;
 		SystemEvents.DisplaySettingsChanged += OnDisplaySettings;
+		SystemEvents.PowerModeChanged += OnPowerMode;
+		SystemState.BatterySaverChanged += OnBatterySaver;
 		_audio = Audio.Listen(() =>
 		{
 			Dispatcher.BeginInvoke(new Action(RefreshVolume));
@@ -585,6 +588,18 @@ public sealed class TogglesIsland : Border, IDisposable
 			RefreshSystemStates();
 			break;
 		}
+		case "batterysaver":
+		{
+			bool next = !SystemState.IsBatterySaverOn();
+			ring?.SetOn(next, pulse: true);
+			ring?.Pulse();
+			if (!SystemState.SetBatterySaver(next))
+			{
+				SystemState.Open("ms-settings:batterysaver");
+			}
+			RefreshSystemStates();
+			break;
+		}
 		case "dark":
 		{
 			bool next = !SystemState.IsDarkMode();
@@ -652,6 +667,12 @@ public sealed class TogglesIsland : Border, IDisposable
 
 		bool gameMode = SystemState.IsGameModeOn();
 		SetState("gamemode", gameMode, false, "\ue7fc", gameMode ? "On" : "Off", Ui.Tip("Game mode", gameMode ? "On" : "Off"));
+
+		var (hasBat, batPct, charging) = SystemState.Battery();
+		bool bsOn = SystemState.IsBatterySaverOn();
+		string bsStatus = (!hasBat ? "No battery" : (bsOn ? "On" : "Off"));
+		string bsHint = (!hasBat ? "Unavailable on desktop" : (bsOn ? "Click to turn off" : (charging ? "Plugged in · click for settings" : "Click to turn on")));
+		SetState("batterysaver", bsOn, !hasBat, "\uebc0", bsStatus, Ui.Tip("Battery saver", hasBat ? (bsOn ? $"On · {batPct}%" : $"Off · {batPct}%") : "No battery", bsHint));
 
 		bool nightLight = SystemState.IsNightLightOn();
 		SetState("nightlight", nightLight, !nightLight, "\ue793", nightLight ? "On" : "Off", Ui.Tip("Night light", nightLight ? "On · click for settings" : "Off · click for settings"));
@@ -929,6 +950,16 @@ public sealed class TogglesIsland : Border, IDisposable
 		Dispatcher.BeginInvoke(new Action(RefreshAll));
 	}
 
+	private void OnPowerMode(object? sender, PowerModeChangedEventArgs e)
+	{
+		Dispatcher.BeginInvoke(new Action(RefreshSystemStates));
+	}
+
+	private void OnBatterySaver()
+	{
+		Dispatcher.BeginInvoke(new Action(RefreshSystemStates));
+	}
+
 	public void Dispose()
 	{
 		_disposed = true;
@@ -942,6 +973,8 @@ public sealed class TogglesIsland : Border, IDisposable
 		NetworkChange.NetworkAvailabilityChanged -= OnNetwork;
 		SystemEvents.UserPreferenceChanged -= OnPreference;
 		SystemEvents.DisplaySettingsChanged -= OnDisplaySettings;
+		SystemEvents.PowerModeChanged -= OnPowerMode;
+		SystemState.BatterySaverChanged -= OnBatterySaver;
 		Audio.DefaultDeviceChanged -= OnAudioDeviceChanged;
 		_audio?.Dispose();
 	}

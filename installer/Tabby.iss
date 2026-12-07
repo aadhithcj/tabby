@@ -1,5 +1,5 @@
 #define MyAppName "Tabby"
-#define MyAppVersion "0.1.8"
+#define MyAppVersion "0.1.9"
 #define MyAppPublisher "Tabby"
 #define MyAppExeName "Tabby.Dock.exe"
 #define MyAppAumid "Tabby.Dock"
