@@ -87,6 +87,8 @@ public class Flyout : Window
 
 	private bool _hiding;
 
+	private bool _closed;
+
 	private Win32.Rect _placed;
 
 	private double _autoMaxHeight = double.NaN;
@@ -97,17 +99,7 @@ public class Flyout : Window
 
 	public static bool Gpu { get; set; } = true;
 
-	protected bool IsOpen
-	{
-		get
-		{
-			if (IsVisible)
-			{
-				return !_parked;
-			}
-			return false;
-		}
-	}
+	protected bool IsOpen => !_closed && IsVisible && !_parked;
 
 	protected bool Reusable { get; set; } = true;
 
@@ -194,10 +186,18 @@ public class Flyout : Window
 		};
 		Closed += (object? _, EventArgs _) =>
 		{
+			_closed = true;
+			_hiding = false;
+			_parked = false;
 			if (Open == this)
 			{
 				Open = null;
 			}
+			foreach (string k in Cache.Where((KeyValuePair<string, Flyout> c) => c.Value == this).Select((KeyValuePair<string, Flyout> c) => c.Key).ToList())
+			{
+				Cache.Remove(k);
+			}
+			Dock?.OnFlyoutClosed();
 		};
 		PreviewKeyDown += (object _, KeyEventArgs e) =>
 		{
@@ -302,78 +302,80 @@ public class Flyout : Window
 	{
 		foreach (string item in Cache.Keys.Where((string k) => k.Contains('@') && !liveScreens.Contains(k.Substring(k.IndexOf('@') + 1))).ToList())
 		{
-			if (Cache.Remove(item, out Flyout value))
+			if (Cache.Remove(item, out Flyout value) && !value._closed)
 			{
 				value.Close();
 			}
 		}
 	}
 
-	private static (int X, int Y) ParkSpot(Win32.Display? d)
-	{
-		if ((object)d == null)
-		{
-			return (X: -32000, Y: -32000);
-		}
-		Win32.Rect bounds = d.Bounds;
-		(int, int)[] array = new (int, int)[4]
-		{
-			(bounds.Left, bounds.Bottom + 4000),
-			(bounds.Left, bounds.Top - 6000),
-			(bounds.Left - 7000, bounds.Top),
-			(bounds.Right + 4000, bounds.Top)
-		};
-		for (int i = 0; i < array.Length; i++)
-		{
-			(int, int) tuple = array[i];
-			int item = tuple.Item1;
-			int item2 = tuple.Item2;
-			Win32.Point point = new Win32.Point
-			{
-				X = item,
-				Y = item2
-			};
-			if (Win32.MonitorFromPoint(point, 0u) == 0 && Win32.MonitorFromPoint(point, 2u) == d.Handle)
-			{
-				return (X: item, Y: item2);
-			}
-		}
-		return (X: -32000, Y: -32000);
-	}
-
 	public static void Toggle(string key, FrameworkElement anchor, Func<Flyout> create, bool bypassCooldown = false)
 	{
 		key = KeyFor(key, anchor);
-		if (Cache.TryGetValue(key, out Flyout value) && value._gpu != Gpu && !value.IsOpen)
+		if (Cache.TryGetValue(key, out Flyout value) && (value._closed || (value._gpu != Gpu && !value.IsOpen)))
 		{
 			Cache.Remove(key);
-			value.Close();
+			if (!value._closed)
+			{
+				value.Close();
+			}
 		}
 		if (!Cache.TryGetValue(key, out Flyout value2))
 		{
 			value2 = (Cache[key] = create());
 		}
-		if (value2.IsOpen && !value2._hiding)
+		try
 		{
-			value2.Dismiss();
+			if (value2.IsOpen && !value2._hiding)
+			{
+				value2.Dismiss();
+			}
+			else if (bypassCooldown || value2._anchor != anchor || Environment.TickCount64 - value2._hiddenAt >= 300)
+			{
+				value2.ShowAt(anchor);
+			}
 		}
-		else if (bypassCooldown || value2._anchor != anchor || Environment.TickCount64 - value2._hiddenAt >= 300)
+		catch (Exception ex)
 		{
-			value2.ShowAt(anchor);
+			App.Log(new InvalidOperationException($"Flyout '{key}' ({value2.GetType().Name}) toggle failed: {ex.Message}", ex));
+			Cache.Remove(key);
+			if (Open == value2)
+			{
+				Open = null;
+			}
+			if (!value2._closed)
+			{
+				try
+				{
+					value2.Close();
+				}
+				catch (Exception)
+				{
+				}
+			}
 		}
 	}
 
 	public static void Warm(string key, Func<Flyout> create)
 	{
-		if (!Cache.ContainsKey(key))
+		if (Cache.TryGetValue(key, out Flyout existing))
 		{
-			Flyout flyout = (Cache[key] = create());
-			flyout.Prepare();
+			if (!existing._closed)
+			{
+				return;
+			}
+			Cache.Remove(key);
 		}
+		Flyout flyout = (Cache[key] = create());
+		flyout.Prepare();
 	}
 
 	private void Prepare()
 	{
+		if (_closed)
+		{
+			return;
+		}
 		new WindowInteropHelper(this).EnsureHandle();
 		try
 		{
@@ -386,14 +388,24 @@ public class Flyout : Window
 		_host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 		Size desiredSize = _host.DesiredSize;
 		double dpiScaleX = VisualTreeHelper.GetDpi(this).DpiScaleX;
-		var (x, y) = ParkSpot(Dock?.Display);
-		Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, x, y, (int)Math.Ceiling(desiredSize.Width * dpiScaleX), (int)Math.Ceiling(desiredSize.Height * dpiScaleX), 16u);
+		Win32.Display? d = Dock?.Display;
+		int offX = (d?.Bounds.Left ?? 0) - 32000;
+		int offY = (d?.Bounds.Top ?? 0) - 32000;
+		Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, offX, offY, (int)Math.Ceiling(desiredSize.Width * dpiScaleX), (int)Math.Ceiling(desiredSize.Height * dpiScaleX), 16u);
 		ShowActivated = false;
+		if (_hwnd != 0)
+		{
+			Win32.AddExStyle(_hwnd, Win32.WsExNoActivate, 0L);
+		}
+		_host.Opacity = 0.0;
 		Show();
+		Hide();
 		ShowActivated = true;
 		if (Open != this)
 		{
-			Park();
+			_parked = true;
+			_placed = default;
+			Snapshot(on: false);
 		}
 	}
 
@@ -401,8 +413,6 @@ public class Flyout : Window
 	{
 		_parked = true;
 		_placed = default;
-		(int X, int Y) tuple = ParkSpot(Dock?.Display);
-		Win32.SetWindowPos(x: tuple.X, y: tuple.Y, window: _hwnd, after: 0, cx: 0, cy: 0, flags: 21u);
 		_scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
 		_scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
 		ScaleTransform scale = _scale;
@@ -418,23 +428,15 @@ public class Flyout : Window
 		Gone?.Invoke();
 		Snapshot(on: false);
 		_host.BeginAnimation(UIElement.OpacityProperty, null);
-		_host.Opacity = 1.0;
-		int generation = _generation;
-		int frames = 0;
-		EventHandler drawn = null;
-		drawn = (object? _, EventArgs _) =>
+		_host.Opacity = 0.0;
+		if (_hwnd != 0)
 		{
-			if (++frames >= 3)
-			{
-				CompositionTarget.Rendering -= drawn;
-				if (generation == _generation && _parked)
-				{
-					_host.BeginAnimation(UIElement.OpacityProperty, null);
-					_host.Opacity = 0.0;
-				}
-			}
-		};
-		CompositionTarget.Rendering += drawn;
+			Win32.AddExStyle(_hwnd, Win32.WsExNoActivate, 0L);
+		}
+		if (IsVisible)
+		{
+			Hide();
+		}
 	}
 
 	private bool HandBack()
@@ -457,7 +459,7 @@ public class Flyout : Window
 	{
 		foreach (string item in Cache.Keys.Where((string k) => k == key || k.StartsWith(key + "@", StringComparison.Ordinal)).ToList())
 		{
-			if (Cache.Remove(item, out Flyout value))
+			if (Cache.Remove(item, out Flyout value) && !value._closed)
 			{
 				value.Close();
 			}
@@ -470,7 +472,7 @@ public class Flyout : Window
 			where c.Value != keep
 			select c.Key).ToList())
 		{
-			if (Cache.Remove(item, out Flyout value))
+			if (Cache.Remove(item, out Flyout value) && !value._closed)
 			{
 				value.Close();
 			}
@@ -480,6 +482,11 @@ public class Flyout : Window
 
 	public void ShowAt(FrameworkElement anchor, double? atX = null)
 	{
+		if (_closed)
+		{
+			App.Log(new InvalidOperationException($"Flyout '{GetType().Name}' ShowAt called after window closed."));
+			return;
+		}
 		Perf.Start();
 		nint num = 0;
 		Flyout open = Open;
@@ -511,6 +518,11 @@ public class Flyout : Window
 		_move.Y = num3;
 		_scale.ScaleX = (_scale.ScaleY = startScale);
 		new WindowInteropHelper(this).EnsureHandle();
+		if (_hwnd != 0)
+		{
+			Win32.AddExStyle(_hwnd, 0L, Win32.WsExNoActivate);
+		}
+		ShowActivated = true;
 		nint num4 = Win32.ForegroundRoot();
 		if (num != 0)
 		{
@@ -718,7 +730,7 @@ public class Flyout : Window
 		}
 		void Finish()
 		{
-			if (generation == _generation)
+			if (generation == _generation && !_closed)
 			{
 				_hiding = false;
 				DockWindow? dock = Dock;
@@ -726,14 +738,12 @@ public class Flyout : Window
 				{
 					Close();
 				}
-				else if (handBack && IsActive && !HandBack())
-				{
-					Snapshot(on: false);
-					Hide();
-					Gone?.Invoke();
-				}
 				else
 				{
+					if (handBack && IsActive)
+					{
+						HandBack();
+					}
 					Park();
 				}
 				dock?.OnFlyoutClosed();

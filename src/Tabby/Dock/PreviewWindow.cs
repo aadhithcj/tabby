@@ -186,6 +186,13 @@ public sealed class PreviewWindow : Window
 				return 0;
 			});
 		};
+		Closed += (object? _, EventArgs _) =>
+		{
+			if (_instance == this)
+			{
+				_instance = null;
+			}
+		};
 	}
 
 	public void Enter(FrameworkElement anchor, Func<(string, IReadOnlyList<WindowInfo>)> source, Action<WindowInfo> activate)
