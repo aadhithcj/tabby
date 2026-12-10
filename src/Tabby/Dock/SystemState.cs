@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
@@ -635,6 +636,8 @@ public static class SystemState
 
 	private static int _batterySaverHooked;
 
+	private static int _winRtBatterySaverHooked;
+
 	private static Timer? _saverWatch;
 
 	private static int? _saverWatchLast;
@@ -646,13 +649,6 @@ public static class SystemState
 		if (Interlocked.Exchange(ref _batterySaverHooked, 1) != 0)
 		{
 			return;
-		}
-		try
-		{
-			PowerManager.EnergySaverStatusChanged += (_, _) => BatterySaverChanged?.Invoke();
-		}
-		catch (Exception)
-		{
 		}
 		try
 		{
@@ -745,6 +741,40 @@ public static class SystemState
 		return (int)Math.Min(2147483647u, status.LifeTime);
 	}
 
+	public static void WarmBatterySaverWatch()
+	{
+		EnsureBatterySaverWatch();
+		if (Interlocked.Exchange(ref _winRtBatterySaverHooked, 1) == 0)
+		{
+			HookWinRtPowerManager();
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void HookWinRtPowerManager()
+	{
+		try
+		{
+			PowerManager.EnergySaverStatusChanged += (_, _) => BatterySaverChanged?.Invoke();
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static bool ReadWinRtEnergySaverOn()
+	{
+		try
+		{
+			return PowerManager.EnergySaverStatus == EnergySaverStatus.On;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
 	public static bool IsBatterySaverOn()
 	{
 		EnsureBatterySaverWatch();
@@ -764,14 +794,7 @@ public static class SystemState
 		{
 			return true;
 		}
-		try
-		{
-			return PowerManager.EnergySaverStatus == EnergySaverStatus.On;
-		}
-		catch (Exception)
-		{
-			return false;
-		}
+		return ReadWinRtEnergySaverOn();
 	}
 
 	public static bool SetBatterySaver(bool on)

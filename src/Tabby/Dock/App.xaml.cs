@@ -196,6 +196,7 @@ public partial class App : Application
 		warm.Tick += (object? _, EventArgs _) =>
 		{
 			warm.Stop();
+			SystemState.WarmBatterySaverWatch();
 			Notifications.Warm();
 			BluetoothBattery.Warm();
 			WifiPanel.Warm(s.WifiScan);
