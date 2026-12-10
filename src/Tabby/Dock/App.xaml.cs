@@ -93,17 +93,19 @@ public partial class App : Application
 			Shutdown();
 			return;
 		}
+		try
+		{
+			Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.AboveNormal;
+		}
+		catch (Exception)
+		{
+		}
 		DataFolder.Move();
 		SettingsBackup.ApplyPending();
 		base.OnStartup(e);
 		Perf.WatchMemory();
 		MemoryTrim.Start();
-		RegisterLocation();
 		DockSettings s = (_settings = DockSettings.Load());
-		if (SettingsBackup.Restored)
-		{
-			Notify.Show("Settings restored", "Your previous settings were kept as settings.json.before-restore.", "restore");
-		}
 		bool firstRun = s.FirstRun;
 		if (s.FirstRun)
 		{
@@ -119,13 +121,7 @@ public partial class App : Application
 			s.Save();
 		}
 		TaskbarHider.Hide(s);
-		TaskbarGuard.Start();
-		RegisterApplicationRestart(null, 8);
 		ThemeManager.Apply(s);
-		if (TaskbarPins.FillAppIds(s))
-		{
-			s.Save();
-		}
 		Flyout.Gpu = s.GpuPanels;
 		DispatcherUnhandledException += (object _, DispatcherUnhandledExceptionEventArgs a) =>
 		{
@@ -141,16 +137,6 @@ public partial class App : Application
 		{
 			Cleanup();
 		};
-		Updater.Start(s);
-		bool updateShown = Updater.ShowOnDock(s);
-		Updater.Changed += () =>
-		{
-			if (Updater.ShowOnDock(s) != updateShown)
-			{
-				updateShown = !updateShown;
-				DockWindow.RebuildAll();
-			}
-		};
 		List<Win32.Display> list = Win32.Displays();
 		if (DockSettings.MigrateScreenKeys(s, list))
 		{
@@ -158,7 +144,10 @@ public partial class App : Application
 		}
 		Win32.Display display = list.FirstOrDefault((Win32.Display d) => d.Primary) ?? Win32.DisplayOf(Win32.PrimaryMonitorHandle());
 		new DockWindow(s, display, main: true).Show();
-		DockWindow.SyncScreens();
+		if (list.Count > 1)
+		{
+			DockWindow.SyncScreens();
+		}
 		SystemEvents.DisplaySettingsChanged += (object? _, EventArgs _) =>
 		{
 			Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
@@ -177,18 +166,79 @@ public partial class App : Application
 				}));
 			}
 		};
-		WinKey.Set(s.WinKeyOpensV);
-		ClipboardHistory.Start();
-		PowerRules.Start(s);
-		Notifications.Warm();
-		BluetoothBattery.Warm();
-		WifiPanel.Warm(s.WifiScan);
-		Todos.StartReminders();
-		WaterNudge.Start(s);
-		FocusTimer.Restore(s);
-		AppCatalog.GetAsync();
-		TaskbarPins.ImportJumpPins(s);
-		PinRepair.RepairAll(s);
+		s.StartAutoSave();
+		SessionEnding += (object _, SessionEndingCancelEventArgs _) =>
+		{
+			s.SaveIfChanged();
+		};
+		Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+		{
+			WinKey.Set(s.WinKeyOpensV);
+			ClipboardHistory.Start();
+			PowerRules.Start(s);
+			Todos.StartReminders();
+			WaterNudge.Start(s);
+			FocusTimer.Restore(s);
+			DockSettings.BackupAsync();
+			if (SettingsBackup.Restored)
+			{
+				Notify.Show("Settings restored", "Your previous settings were kept as settings.json.before-restore.", "restore");
+			}
+			if (pins.Length != 0)
+			{
+				PinPaths(pins);
+			}
+		}));
+		DispatcherTimer warm = new DispatcherTimer(DispatcherPriority.Background)
+		{
+			Interval = TimeSpan.FromMilliseconds(450L)
+		};
+		warm.Tick += (object? _, EventArgs _) =>
+		{
+			warm.Stop();
+			Notifications.Warm();
+			BluetoothBattery.Warm();
+			WifiPanel.Warm(s.WifiScan);
+			AppCatalog.GetAsync();
+		};
+		warm.Start();
+		DispatcherTimer postBoot = new DispatcherTimer(DispatcherPriority.ApplicationIdle)
+		{
+			Interval = TimeSpan.FromMilliseconds(1100L)
+		};
+		postBoot.Tick += (object? _, EventArgs _) =>
+		{
+			postBoot.Stop();
+			try
+			{
+				Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal;
+			}
+			catch (Exception)
+			{
+			}
+			RegisterLocation();
+			RegisterApplicationRestart(null, 8);
+			TaskbarGuard.Start();
+			Updater.Start(s);
+			bool updateShown = Updater.ShowOnDock(s);
+			Updater.Changed += () =>
+			{
+				if (Updater.ShowOnDock(s) != updateShown)
+				{
+					updateShown = !updateShown;
+					DockWindow.RebuildAll();
+				}
+			};
+			if (TaskbarPins.FillAppIds(s))
+			{
+				s.Save();
+			}
+			TaskbarPins.ImportJumpPins(s);
+			PinRepair.RepairAll(s);
+			SystemState.RefreshStartWithWindows(s.StartWithWindows);
+			WarmPanels();
+		};
+		postBoot.Start();
 		if (flag3)
 		{
 			Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, (Func<bool>)(() => WhatsNewWindow.Open()));
@@ -230,29 +280,6 @@ public partial class App : Application
 			};
 			tour.Start();
 		}
-		s.StartAutoSave();
-		SessionEnding += (object _, SessionEndingCancelEventArgs _) =>
-		{
-			s.SaveIfChanged();
-		};
-		SystemState.RefreshStartWithWindows(s.StartWithWindows);
-		if (pins.Length != 0)
-		{
-			Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
-			{
-				PinPaths(pins);
-			}));
-		}
-		DispatcherTimer warm = new DispatcherTimer
-		{
-			Interval = TimeSpan.FromSeconds(1.2)
-		};
-		warm.Tick += (object? _, EventArgs _) =>
-		{
-			warm.Stop();
-			WarmPanels();
-		};
-		warm.Start();
 	}
 
 	public static void WarmPanels()

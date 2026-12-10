@@ -233,14 +233,14 @@ public sealed class DockSettings : IDockLayout
 	[JsonExtensionData]
 	public Dictionary<string, JsonElement>? Unknown { get; set; }
 
-	public static bool Exists => File.Exists(FilePath);
-
-	public static bool Unreadable => _keepAside;
-
-	public static DockSettings Load()
+	public static void BackupAsync()
 	{
-		DockSettings dockSettings = Read(FilePath, out var whole);
-		if ((dockSettings != null) & whole)
+		if (!_needsBackup)
+		{
+			return;
+		}
+		_needsBackup = false;
+		ThreadPool.QueueUserWorkItem(_ =>
 		{
 			try
 			{
@@ -249,6 +249,21 @@ public sealed class DockSettings : IDockLayout
 			catch (Exception)
 			{
 			}
+		});
+	}
+
+	public static bool Exists => File.Exists(FilePath);
+
+	public static bool Unreadable => _keepAside;
+
+	private static bool _needsBackup;
+
+	public static DockSettings Load()
+	{
+		DockSettings dockSettings = Read(FilePath, out var whole);
+		if ((dockSettings != null) & whole)
+		{
+			_needsBackup = true;
 		}
 		else if (dockSettings == null && File.Exists(BackupPath))
 		{

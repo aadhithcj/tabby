@@ -17,6 +17,8 @@ $args = @(
     '-r', 'win-x64',
     '-p:PublishSingleFile=true',
     '-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:EnableCompressionInSingleFile=true',
+    '-p:PublishReadyToRun=true',
     '-p:DebugType=None',
     '-o', $out
 )

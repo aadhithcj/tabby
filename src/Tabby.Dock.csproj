@@ -13,6 +13,8 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>disable</Nullable>
+    <TieredCompilation>true</TieredCompilation>
+    <TieredPGO>true</TieredPGO>
     <NoWarn>$(NoWarn);CS0618;CS0649;CS0169;CS0414;CS8981</NoWarn>
   </PropertyGroup>
   <ItemGroup>

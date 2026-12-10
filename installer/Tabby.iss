@@ -75,13 +75,63 @@ begin
   Exec('schtasks.exe', '/Delete /TN "Tabby Dock" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+function XmlEscape(const S: string): string;
+begin
+  Result := S;
+  StringChangeEx(Result, '&', '&amp;', True);
+  StringChangeEx(Result, '<', '&lt;', True);
+  StringChangeEx(Result, '>', '&gt;', True);
+  StringChangeEx(Result, '"', '&quot;', True);
+  StringChangeEx(Result, '''', '&apos;', True);
+end;
+
 procedure InstallStartupEntry;
 var
-  ExePath: string;
-  TaskArgs: string;
+  ExePath, ExeDir, XmlPath, UserId, Xml, TaskArgs: string;
   ResultCode: Integer;
 begin
   ExePath := ExpandConstant('{app}\{#MyAppExeName}');
+  ExeDir := ExpandConstant('{app}');
+  UserId := GetEnv('USERDOMAIN');
+  if UserId <> '' then
+    UserId := UserId + '\' + GetUserNameString
+  else
+    UserId := GetUserNameString;
+
+  Xml :=
+    '<?xml version="1.0"?>'#13#10 +
+    '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'#13#10 +
+    '  <RegistrationInfo><Description>Starts Tabby Taskbar as soon as you sign in.</Description></RegistrationInfo>'#13#10 +
+    '  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>' + XmlEscape(UserId) + '</UserId></LogonTrigger></Triggers>'#13#10 +
+    '  <Principals><Principal id="Author"><UserId>' + XmlEscape(UserId) + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>'#13#10 +
+    '  <Settings>'#13#10 +
+    '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>'#13#10 +
+    '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>'#13#10 +
+    '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>'#13#10 +
+    '    <AllowHardTerminate>false</AllowHardTerminate>'#13#10 +
+    '    <StartWhenAvailable>false</StartWhenAvailable>'#13#10 +
+    '    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>'#13#10 +
+    '    <AllowStartOnDemand>true</AllowStartOnDemand>'#13#10 +
+    '    <Enabled>true</Enabled>'#13#10 +
+    '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>'#13#10 +
+    '    <Priority>2</Priority>'#13#10 +
+    '  </Settings>'#13#10 +
+    '  <Actions Context="Author"><Exec><Command>"' + XmlEscape(ExePath) + '"</Command><WorkingDirectory>' + XmlEscape(ExeDir) + '</WorkingDirectory></Exec></Actions>'#13#10 +
+    '</Task>';
+
+  XmlPath := ExpandConstant('{tmp}\tabby-dock-task.xml');
+  if SaveStringToFile(XmlPath, Xml, False) then
+  begin
+    TaskArgs := '/Create /TN "Tabby Dock" /XML "' + XmlPath + '" /F';
+    if Exec('schtasks.exe', TaskArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    begin
+      DeleteFile(XmlPath);
+      RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Tabby Dock');
+      Exit;
+    end;
+    DeleteFile(XmlPath);
+  end;
+
   TaskArgs := '/Create /TN "Tabby Dock" /SC ONLOGON /RL LIMITED /TR "\"' + ExePath + '\"" /F';
   if Exec('schtasks.exe', TaskArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
   begin

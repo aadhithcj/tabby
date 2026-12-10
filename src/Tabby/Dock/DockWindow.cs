@@ -421,9 +421,15 @@ public sealed class DockWindow : Window
 		Glass.Clear(this);
 		_glassReady = true;
 		Place(force: true);
-		_corner = new ShowDesktopCorner(this);
-		_corner.Show();
-		_corner.Place(Display, _placed, _barPx);
+		Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+		{
+			if (_hwnd != 0 && _corner == null)
+			{
+				_corner = new ShowDesktopCorner(this);
+				_corner.Show();
+				_corner.Place(Display, _placed, _barPx);
+			}
+		}));
 		if (_tracker == null)
 		{
 			_tracker = new WindowTracker();

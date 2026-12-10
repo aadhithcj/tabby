@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -91,8 +91,8 @@ internal static class TaskbarHider
 				valueOrDefault = state;
 				uint? taskbarRestoreState2 = valueOrDefault;
 				settings.TaskbarRestoreState = taskbarRestoreState2;
+				settings.Save();
 			}
-			settings.Save();
 			if ((state & 1) == 0)
 			{
 				SetState(num, 1u);

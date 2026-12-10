@@ -992,6 +992,8 @@ public static class SystemState
 		}
 	}
 
+	private const int StartupTaskVersion = 2;
+
 	private static void SetStartWithWindowsClassic(bool on)
 	{
 		try
@@ -1010,16 +1012,57 @@ public static class SystemState
 					{
 						registryKey.SetValue("Tabby Dock", "\"" + processPath + "\"");
 					}
+					RecordStartupTask(processPath, StartupTaskVersion);
 					return;
 				}
 			}
 			registryKey.DeleteValue("Tabby Dock", throwOnMissingValue: false);
 			Schtasks("/delete /tn \"Tabby Dock\" /f");
+			RecordStartupTask(null, 0);
 		}
 		catch (Exception ex)
 		{
 			App.Log(ex);
 		}
+	}
+
+	private static void RecordStartupTask(string? exe, int version)
+	{
+		try
+		{
+			using RegistryKey key = Registry.CurrentUser.CreateSubKey("Software\\Tabby\\Dock");
+			if (exe == null)
+			{
+				key.DeleteValue("StartupExe", throwOnMissingValue: false);
+				key.DeleteValue("StartupTaskVer", throwOnMissingValue: false);
+			}
+			else
+			{
+				key.SetValue("StartupExe", exe);
+				key.SetValue("StartupTaskVer", version, RegistryValueKind.DWord);
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static bool IsStartupTaskCurrent(string exe)
+	{
+		try
+		{
+			using RegistryKey? key = Registry.CurrentUser.OpenSubKey("Software\\Tabby\\Dock");
+			if (key?.GetValue("StartupTaskVer") is int ver && ver == StartupTaskVersion &&
+				key.GetValue("StartupExe") is string savedExe &&
+				string.Equals(savedExe, exe, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
 	}
 
 	private static void SetStoreStartup(bool on)
@@ -1051,6 +1094,11 @@ public static class SystemState
 	{
 		if (on)
 		{
+			string? exe = Environment.ProcessPath;
+			if (!Updater.FromStore && exe != null && IsStartupTaskCurrent(exe))
+			{
+				return;
+			}
 			Thread thread = new Thread(() =>
 			{
 				SetStartWithWindows(on: true);
@@ -1064,7 +1112,7 @@ public static class SystemState
 	private static bool MakeLogonTask(string exe)
 	{
 		string name = WindowsIdentity.GetCurrent().Name;
-		string contents = $"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><Description>Starts Tabby Taskbar as soon as you sign in.</Description></RegistrationInfo>\r\n  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{X(name)}</UserId></LogonTrigger></Triggers>\r\n  <Principals><Principal id=\"Author\"><UserId>{X(name)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n  <Settings>\r\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n    <AllowHardTerminate>false</AllowHardTerminate>\r\n    <StartWhenAvailable>false</StartWhenAvailable>\r\n    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>\r\n    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n    <Enabled>true</Enabled>\r\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n    <Priority>4</Priority>\r\n  </Settings>\r\n  <Actions Context=\"Author\"><Exec><Command>\"{X(exe)}\"</Command><WorkingDirectory>{X(Path.GetDirectoryName(exe) ?? "")}</WorkingDirectory></Exec></Actions>\r\n</Task>";
+		string contents = $"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><Description>Starts Tabby Taskbar as soon as you sign in.</Description></RegistrationInfo>\r\n  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{X(name)}</UserId></LogonTrigger></Triggers>\r\n  <Principals><Principal id=\"Author\"><UserId>{X(name)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n  <Settings>\r\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n    <AllowHardTerminate>false</AllowHardTerminate>\r\n    <StartWhenAvailable>false</StartWhenAvailable>\r\n    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>\r\n    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n    <Enabled>true</Enabled>\r\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n    <Priority>2</Priority>\r\n  </Settings>\r\n  <Actions Context=\"Author\"><Exec><Command>\"{X(exe)}\"</Command><WorkingDirectory>{X(Path.GetDirectoryName(exe) ?? "")}</WorkingDirectory></Exec></Actions>\r\n</Task>";
 		string text = Path.Combine(Path.GetTempPath(), "tabby-dock-task.xml");
 		try
 		{

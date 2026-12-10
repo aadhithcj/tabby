@@ -25,6 +25,7 @@ $pubArgs = @(
     '-c', 'Release',
     '-r', 'win-x64',
     '-p:PublishSingleFile=false',
+    '-p:PublishReadyToRun=true',
     '-p:DebugType=None',
     '-o', $stageDir
 )

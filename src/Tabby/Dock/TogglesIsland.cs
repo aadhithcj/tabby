@@ -135,7 +135,7 @@ public sealed class TogglesIsland : Border, IDisposable
 			Dispatcher.BeginInvoke(new Action(RefreshVolume));
 		});
 		Audio.DefaultDeviceChanged += OnAudioDeviceChanged;
-		RefreshAll();
+		Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => RefreshAllCore(initial: true)));
 		MouseRightButtonUp += (object _, MouseButtonEventArgs e) =>
 		{
 			e.Handled = true;
@@ -630,8 +630,20 @@ public sealed class TogglesIsland : Border, IDisposable
 
 	private void RefreshAll()
 	{
+		RefreshAllCore(initial: false);
+	}
+
+	private void RefreshAllCore(bool initial)
+	{
 		RefreshRadios();
-		RefreshVolume();
+		if (initial)
+		{
+			RefreshVolumeAsync();
+		}
+		else
+		{
+			RefreshVolume();
+		}
 		RefreshBrightness(query: true);
 		RefreshClipboard();
 		RefreshSystemStates();
@@ -820,6 +832,15 @@ public sealed class TogglesIsland : Border, IDisposable
 		StateChanged?.Invoke();
 	}
 
+	private async void RefreshVolumeAsync()
+	{
+		var (num, muted, dev) = await Task.Run(() => Audio.Read());
+		if (!_disposed)
+		{
+			ApplyVolume(num, muted, dev);
+		}
+	}
+
 	private void RefreshVolume()
 	{
 		if (_disposed)
@@ -827,6 +848,15 @@ public sealed class TogglesIsland : Border, IDisposable
 			return;
 		}
 		var (num, muted, dev) = Audio.Read();
+		ApplyVolume(num, muted, dev);
+	}
+
+	private void ApplyVolume(int num, bool muted, string dev)
+	{
+		if (_disposed)
+		{
+			return;
+		}
 		string glyph = (muted ? "\ue74f" : (num == 0 ? "\ue992" : (num < 34 ? "\ue993" : (num < 67 ? "\ue994" : "\ue995"))));
 		object tip = Ui.Tip(muted ? "Muted" : $"Volume {num}%", dev, "Scroll to change · click for more");
 		_states["volume"] = (!muted && num > 0, muted, glyph, muted ? "Muted" : $"{num}%", tip);
