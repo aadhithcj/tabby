@@ -46,6 +46,8 @@ public static class TrayHost
 
 	private sealed record KnownIcon(string Exe, uint Uid, Guid Guid, string Tip, string SubKey);
 
+	private sealed record DiscoverResult(List<(string Key, nint Window, uint Id, string Tip, ImageSource? Image)> Found, HashSet<string> Confirmed, Dictionary<uint, string?> Paths);
+
 	[StructLayout(LayoutKind.Sequential)]
 	private struct NotifyIconIdentifier
 	{
@@ -135,6 +137,12 @@ public static class TrayHost
 
 	private static long _lastDiscover;
 
+	private static int _discoverBusy;
+
+	private static volatile DiscoverResult? _pendingDiscover;
+
+	private static Win32.Rect _lastBounds;
+
 	private static readonly Dictionary<uint, string?> DiscoverPaths = new Dictionary<uint, string?>();
 
 	private static IReadOnlyList<TrayIcon>? _latest;
@@ -172,6 +180,8 @@ public static class TrayHost
 	private const uint WmCopyData = 74u;
 
 	private const uint WmTimer = 275u;
+
+	private const uint WmApplyDiscover = 32769u;
 
 	private const nuint TickTimerId = 1u;
 
@@ -260,6 +270,7 @@ public static class TrayHost
 		finally
 		{
 			_window = 0;
+			_lastBounds = default;
 			_thread = null;
 			Entries.Clear();
 			Publish();
@@ -398,18 +409,17 @@ public static class TrayHost
 
 	internal static void SetBounds(Win32.Rect r)
 	{
-		if (_window != 0)
+		nint window = _window;
+		if (window != 0 && !r.Equals(_lastBounds))
 		{
-			Win32.SetWindowPos(_window, 0, r.Left, r.Top, r.Width, r.Height, 16404u);
+			_lastBounds = r;
+			Win32.SetWindowPos(window, 0, r.Left, r.Top, r.Width, r.Height, 16404u);
 		}
 	}
 
 	internal static void SetBoundsNow(Win32.Rect r)
 	{
-		if (_window != 0)
-		{
-			Win32.SetWindowPos(_window, 0, r.Left, r.Top, r.Width, r.Height, 20u);
-		}
+		SetBounds(r);
 	}
 
 	private static nint WindowProc(nint hwnd, uint msg, nint w, nint l)
@@ -418,6 +428,9 @@ public static class TrayHost
 		{
 		case 74u:
 			return OnCopyData(w, l);
+		case WmApplyDiscover:
+			ApplyDiscover();
+			return 0;
 		case 275u:
 			if (w == 2)
 			{
@@ -444,7 +457,7 @@ public static class TrayHost
 				nint num = Explorer();
 				if (num != 0)
 				{
-					Win32.SendMessageTimeout(num, (int)msg, w, l, 2u, 1000u, out var result);
+					Win32.SendMessageTimeout(num, (int)msg, w, l, 2u, 200u, out var result);
 					return result;
 				}
 			}
@@ -472,7 +485,7 @@ public static class TrayHost
 		nint result = 0;
 		if (num != 0)
 		{
-			Win32.SendMessageTimeout(num, 74, w, l, 2u, 1500u, out result);
+			Win32.SendMessageTimeout(num, 74, w, l, 2u, 250u, out result);
 		}
 		return handled ? 1 : result;
 	}
@@ -660,8 +673,10 @@ public static class TrayHost
 	// those records against running processes and keep the ones Explorer confirms are live.
 	private static void Discover()
 	{
-		List<KnownIcon> known = ReadKnownIcons();
-		uint ownPid = (uint)Environment.ProcessId;
+		if (Interlocked.Exchange(ref _discoverBusy, 1) != 0)
+		{
+			return;
+		}
 		HashSet<uint> capturedPids = new HashSet<uint>();
 		foreach (Entry e in Entries.Values)
 		{
@@ -671,6 +686,44 @@ public static class TrayHost
 				capturedPids.Add(pid);
 			}
 		}
+		HashSet<string> existingDiscovered = new HashSet<string>();
+		foreach (KeyValuePair<string, Entry> kv in Entries)
+		{
+			if (kv.Value.Discovered)
+			{
+				existingDiscovered.Add(kv.Key);
+			}
+		}
+		Dictionary<uint, string?> paths = (DiscoverPaths.Count > 400)
+			? new Dictionary<uint, string?>()
+			: new Dictionary<uint, string?>(DiscoverPaths);
+		Task.Run(() =>
+		{
+			try
+			{
+				DiscoverResult res = RunDiscover(capturedPids, existingDiscovered, paths);
+				_pendingDiscover = res;
+				nint window = _window;
+				if (window != 0)
+				{
+					Win32.PostMessage(window, (int)WmApplyDiscover, 0, 0);
+				}
+			}
+			catch (Exception ex)
+			{
+				App.Log(ex);
+			}
+			finally
+			{
+				Interlocked.Exchange(ref _discoverBusy, 0);
+			}
+		});
+	}
+
+	private static DiscoverResult RunDiscover(HashSet<uint> capturedPids, HashSet<string> existingDiscovered, Dictionary<uint, string?> paths)
+	{
+		List<KnownIcon> known = ReadKnownIcons();
+		uint ownPid = (uint)Environment.ProcessId;
 		Dictionary<uint, List<nint>> windowsByPid = new Dictionary<uint, List<nint>>();
 		Win32.EnumWindowsProc collect = (nint hwnd, nint _) =>
 		{
@@ -692,12 +745,12 @@ public static class TrayHost
 			collect(msgOnly, 0);
 		}
 		HashSet<string> confirmed = new HashSet<string>();
-		bool changed = false;
+		List<(string Key, nint Window, uint Id, string Tip, ImageSource? Image)> found = new List<(string, nint, uint, string, ImageSource?)>();
 		foreach (var (pid, windows) in windowsByPid)
 		{
-			if (!DiscoverPaths.TryGetValue(pid, out string? path))
+			if (!paths.TryGetValue(pid, out string? path))
 			{
-				path = (DiscoverPaths[pid] = Win32.ProcessPath(pid));
+				path = (paths[pid] = Win32.ProcessPath(pid));
 			}
 			string? file = (path == null) ? ProcessFile(pid) : null;
 			foreach (KnownIcon icon in known)
@@ -717,32 +770,52 @@ public static class TrayHost
 					}
 					string key = (icon.Guid != Guid.Empty) ? ("g" + icon.Guid.ToString("N")) : $"{window:X}:{icon.Uid}";
 					confirmed.Add(key);
-					if (!Entries.ContainsKey(key))
+					if (!existingDiscovered.Contains(key))
 					{
-						Entries[key] = new Entry
-						{
-							Key = key,
-							Window = window,
-							Id = icon.Uid,
-							Tip = icon.Tip,
-							Image = Snapshot(icon.SubKey),
-							Discovered = true,
-							Order = ++_order
-						};
-						changed = true;
+						found.Add((key, window, icon.Uid, icon.Tip, Snapshot(icon.SubKey)));
 					}
 					break;
 				}
 			}
 		}
-		foreach (string key in Entries.Where((KeyValuePair<string, Entry> e) => e.Value.Discovered && !confirmed.Contains(e.Key)).Select((KeyValuePair<string, Entry> e) => e.Key).ToList())
+		return new DiscoverResult(found, confirmed, paths);
+	}
+
+	private static void ApplyDiscover()
+	{
+		DiscoverResult? res = _pendingDiscover;
+		_pendingDiscover = null;
+		if (res == null)
+		{
+			return;
+		}
+		DiscoverPaths.Clear();
+		foreach (KeyValuePair<uint, string?> kv in res.Paths)
+		{
+			DiscoverPaths[kv.Key] = kv.Value;
+		}
+		bool changed = false;
+		foreach (var item in res.Found)
+		{
+			if (!Entries.ContainsKey(item.Key))
+			{
+				Entries[item.Key] = new Entry
+				{
+					Key = item.Key,
+					Window = item.Window,
+					Id = item.Id,
+					Tip = item.Tip,
+					Image = item.Image,
+					Discovered = true,
+					Order = ++_order
+				};
+				changed = true;
+			}
+		}
+		foreach (string key in Entries.Where((KeyValuePair<string, Entry> e) => e.Value.Discovered && !res.Confirmed.Contains(e.Key)).Select((KeyValuePair<string, Entry> e) => e.Key).ToList())
 		{
 			Entries.Remove(key);
 			changed = true;
-		}
-		if (DiscoverPaths.Count > 400)
-		{
-			DiscoverPaths.Clear();
 		}
 		if (changed)
 		{

@@ -288,9 +288,10 @@ public partial class App : Application
 		Queue<(string Key, Func<Flyout> Make)> queue;
 		if (dock != null)
 		{
-			queue = new Queue<(string, Func<Flyout>)>(new _003C_003Ez__ReadOnlyArray<(string, Func<Flyout>)>(new (string, Func<Flyout>)[4]
+			queue = new Queue<(string, Func<Flyout>)>(new _003C_003Ez__ReadOnlyArray<(string, Func<Flyout>)>(new (string, Func<Flyout>)[5]
 			{
 				("launcher", () => new LauncherPanel()),
+				("tray", () => new TrayPanel()),
 				("customize", () => new CustomizePanel(dock)),
 				("todo", () => new TodoPanel()),
 				("calendar", () => new CalendarPanel())

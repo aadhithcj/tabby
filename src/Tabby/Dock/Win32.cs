@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -811,7 +811,7 @@ internal static class Win32
 	[DllImport("user32.dll")]
 	private static extern int SetWindowRgn(nint window, nint region, bool redraw);
 
-	public static void SetRegion(nint window, Rect? area)
+	public static void SetRegion(nint window, Rect? area, bool redraw = true)
 	{
 		nint region;
 		if (area.HasValue)
@@ -823,7 +823,7 @@ internal static class Win32
 		{
 			region = 0;
 		}
-		SetWindowRgn(window, region, redraw: true);
+		SetWindowRgn(window, region, redraw);
 	}
 
 	[DllImport("dwmapi.dll", EntryPoint = "#113")]

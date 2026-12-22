@@ -103,7 +103,7 @@ public sealed class DockWindow : Window
 
 	private readonly DispatcherTimer _fillCheck = new DispatcherTimer
 	{
-		Interval = TimeSpan.FromMilliseconds(60L)
+		Interval = TimeSpan.FromMilliseconds(90L)
 	};
 
 	private readonly DispatcherTimer _safety = new DispatcherTimer
@@ -1236,7 +1236,7 @@ public sealed class DockWindow : Window
 			}
 			translateTransform.Y = Math.Round(num10 * num6) / num6;
 			Rect shape2 = new Rect(rect3.X + (rect4.X - rect3.X) * num4, rect3.Y + (rect4.Y - rect3.Y) * num4, rect3.Width + (rect4.Width - rect3.Width) * num4, rect3.Height + (rect4.Height - rect3.Height) * num4);
-			_surface.SetShape(shape2, (metrics.Radius + metrics.Pad) * (1.0 - num4), 1.0 - num4);
+			_surface.SetShape(shape2, (metrics.Radius + metrics.Pad) * (1.0 - num4), 1.0 - num4, _fillMoving);
 			int bottom = (int)Math.Ceiling(actualHeight * num6) + 2;
 			_pillArea = new Win32.Rect
 			{
@@ -1284,7 +1284,10 @@ public sealed class DockWindow : Window
 		{
 			ScreensLog.Note(this, "region grows " + RegionText(_region) + " → " + RegionText(want));
 			SetRegion(want);
-			RepaintAll();
+			if (IsVisible && !_fillMoving)
+			{
+				RepaintAll();
+			}
 			return;
 		}
 		Motion.AfterFrames(3, () =>
@@ -1334,13 +1337,20 @@ public sealed class DockWindow : Window
 		return false;
 	}
 
+	private static readonly SolidColorBrush ZeroTransparent = MakeZeroTransparent();
+
+	private static SolidColorBrush MakeZeroTransparent()
+	{
+		SolidColorBrush brush = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+		brush.Freeze();
+		return brush;
+	}
+
 	private void RepaintAll()
 	{
 		if (_root != null)
 		{
-			SolidColorBrush solidColorBrush = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
-			solidColorBrush.Freeze();
-			_root.Background = solidColorBrush;
+			_root.Background = ZeroTransparent;
 			Guard?.Repaint();
 		}
 	}
@@ -1387,7 +1397,7 @@ public sealed class DockWindow : Window
 		if (_hwnd != 0 && !Nullable.Equals(area, _region))
 		{
 			_region = area;
-			Win32.SetRegion(_hwnd, area);
+			Win32.SetRegion(_hwnd, area, IsVisible);
 		}
 	}
 
@@ -1882,11 +1892,9 @@ public sealed class DockWindow : Window
 				Left = -1
 			};
 			UpdateShape();
-			RepaintAll();
 			Show();
 			Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
 			Flyout.EnsureAbove(this);
-			Guard?.Repaint();
 			_corner?.EnsureVisible(hidden: false, Display, _placed, _barPx);
 		}
 	}
@@ -1916,11 +1924,9 @@ public sealed class DockWindow : Window
 				Left = -1
 			};
 			UpdateShape();
-			RepaintAll();
 			Show();
 			Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, 0, 0, 0, 0, 19u);
 			Flyout.EnsureAbove(this);
-			Guard?.Repaint();
 			return;
 		}
 		if (!_peeking)

@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -27,18 +28,26 @@ public static class TrayApps
 			return value;
 		}
 		string text = icon.Tip.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "App";
-		string exe = null;
-		string text2 = null;
+		string? exe = null;
+		string? text2 = null;
 		try
 		{
-			using Process process = Process.GetProcessById(num);
-			text2 = process.ProcessName.ToLowerInvariant();
-			text = process.ProcessName;
-			exe = process.MainModule?.FileName;
-			string text3 = process.MainModule?.FileVersionInfo.FileDescription;
-			if (text3 != null && text3.Length > 0)
+			exe = (num > 0) ? Win32.ProcessPath(pid) : null;
+			if (!string.IsNullOrEmpty(exe))
 			{
-				text = text3.Trim();
+				text2 = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+				text = Path.GetFileNameWithoutExtension(exe);
+				string? desc = FileVersionInfo.GetVersionInfo(exe).FileDescription;
+				if (!string.IsNullOrWhiteSpace(desc))
+				{
+					text = desc.Trim();
+				}
+			}
+			else if (num > 0)
+			{
+				using Process process = Process.GetProcessById(num);
+				text2 = process.ProcessName.ToLowerInvariant();
+				text = process.ProcessName;
 			}
 		}
 		catch (Exception)
@@ -168,10 +177,13 @@ public static class TrayApps
 			}
 			return;
 		}
-		DockWindow dockWindow = from ?? DockWindow.Current;
-		if (dockWindow != null)
+		if (press != TrayHost.Press.Hover)
 		{
-			TrayHost.SetBoundsNow(dockWindow.Placed);
+			DockWindow? dockWindow = from ?? DockWindow.Current;
+			if (dockWindow != null)
+			{
+				TrayHost.SetBoundsNow(dockWindow.Placed);
+			}
 		}
 		TrayHost.Send(icon, press);
 	}

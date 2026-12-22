@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -129,12 +129,12 @@ public sealed class TrayPanel : Flyout
 			TrayApps.Changed -= Sync;
 		};
 		Dismissed += PanelMenu.Close;
-		Sync();
+		Sync(force: true);
 	}
 
 	protected override void OnOpening()
 	{
-		Sync();
+		Sync(force: true);
 		foreach (var value in _tiles.Values)
 		{
 			ScaleTransform item = Motion.Fx(value.Tile).Scale;
@@ -202,6 +202,15 @@ public sealed class TrayPanel : Flyout
 
 	private void Sync()
 	{
+		Sync(force: false);
+	}
+
+	private void Sync(bool force)
+	{
+		if (!force && !IsOpen && _tiles.Count > 0)
+		{
+			return;
+		}
 		IReadOnlyList<TrayIcon> icons = TrayHost.Icons;
 		List<TrayIcon> list = icons.Where((TrayIcon i) => !TrayApps.OnDock(i) && !TrayApps.Hidden(i)).ToList();
 		List<TrayIcon> list2 = icons.Where(TrayApps.Hidden).ToList();
@@ -389,6 +398,10 @@ public sealed class TrayPanel : Flyout
 
 	private void SendHere(TrayIcon icon, TrayHost.Press press)
 	{
+		if (press == TrayHost.Press.Left || press == TrayHost.Press.Double)
+		{
+			Dismiss(instant: true, handBack: false);
+		}
 		TrayApps.Send(icon, press, Dock);
 	}
 }
