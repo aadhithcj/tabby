@@ -454,6 +454,7 @@ public sealed class DockWindow : Window
 		Attention.Changed += PinChanged;
 		if (IsMain)
 		{
+			Win32.AllowCopyData(_hwnd);
 			_shellHookMessage = Win32.RegisterWindowMessage("SHELLHOOK");
 			Win32.RegisterShellHookWindow(_hwnd);
 			_taskbarCreated = Win32.RegisterWindowMessage("TaskbarCreated");

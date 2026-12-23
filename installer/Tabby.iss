@@ -13,7 +13,7 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
 OutputBaseFilename=TabbySetup
@@ -87,7 +87,7 @@ end;
 
 procedure InstallStartupEntry;
 var
-  ExePath, ExeDir, XmlPath, UserId, Xml, TaskArgs: string;
+  ExePath, ExeDir, XmlPath, UserId, RunLevel, Xml, TaskArgs: string;
   ResultCode: Integer;
 begin
   ExePath := ExpandConstant('{app}\{#MyAppExeName}');
@@ -98,12 +98,17 @@ begin
   else
     UserId := GetUserNameString;
 
+  if IsAdmin then
+    RunLevel := 'HighestAvailable'
+  else
+    RunLevel := 'LeastPrivilege';
+
   Xml :=
     '<?xml version="1.0"?>'#13#10 +
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'#13#10 +
     '  <RegistrationInfo><Description>Starts Tabby Taskbar as soon as you sign in.</Description></RegistrationInfo>'#13#10 +
     '  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>' + XmlEscape(UserId) + '</UserId></LogonTrigger></Triggers>'#13#10 +
-    '  <Principals><Principal id="Author"><UserId>' + XmlEscape(UserId) + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>'#13#10 +
+    '  <Principals><Principal id="Author"><UserId>' + XmlEscape(UserId) + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>' + RunLevel + '</RunLevel></Principal></Principals>'#13#10 +
     '  <Settings>'#13#10 +
     '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>'#13#10 +
     '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>'#13#10 +

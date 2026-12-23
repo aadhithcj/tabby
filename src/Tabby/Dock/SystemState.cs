@@ -992,7 +992,7 @@ public static class SystemState
 		}
 	}
 
-	private const int StartupTaskVersion = 2;
+	private const int StartupTaskVersion = 3;
 
 	private static void SetStartWithWindowsClassic(bool on)
 	{
@@ -1109,24 +1109,47 @@ public static class SystemState
 		}
 	}
 
+	private static bool IsElevated()
+	{
+		try
+		{
+			using WindowsIdentity id = WindowsIdentity.GetCurrent();
+			return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
 	private static bool MakeLogonTask(string exe)
 	{
 		string name = WindowsIdentity.GetCurrent().Name;
-		string contents = $"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><Description>Starts Tabby Taskbar as soon as you sign in.</Description></RegistrationInfo>\r\n  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{X(name)}</UserId></LogonTrigger></Triggers>\r\n  <Principals><Principal id=\"Author\"><UserId>{X(name)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n  <Settings>\r\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n    <AllowHardTerminate>false</AllowHardTerminate>\r\n    <StartWhenAvailable>false</StartWhenAvailable>\r\n    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>\r\n    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n    <Enabled>true</Enabled>\r\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n    <Priority>2</Priority>\r\n  </Settings>\r\n  <Actions Context=\"Author\"><Exec><Command>\"{X(exe)}\"</Command><WorkingDirectory>{X(Path.GetDirectoryName(exe) ?? "")}</WorkingDirectory></Exec></Actions>\r\n</Task>";
-		string text = Path.Combine(Path.GetTempPath(), "tabby-dock-task.xml");
-		try
+		string runLevel = IsElevated() ? "HighestAvailable" : "LeastPrivilege";
+		if (TryCreateTask(runLevel))
 		{
-			File.WriteAllText(text, contents, Encoding.Unicode);
-			return Schtasks($"/create /tn \"{"Tabby Dock"}\" /xml \"{text}\" /f");
+			return true;
 		}
-		finally
+		return runLevel != "LeastPrivilege" && TryCreateTask("LeastPrivilege");
+
+		bool TryCreateTask(string level)
 		{
+			string contents = $"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><Description>Starts Tabby Taskbar as soon as you sign in.</Description></RegistrationInfo>\r\n  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{X(name)}</UserId></LogonTrigger></Triggers>\r\n  <Principals><Principal id=\"Author\"><UserId>{X(name)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>{level}</RunLevel></Principal></Principals>\r\n  <Settings>\r\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n    <AllowHardTerminate>false</AllowHardTerminate>\r\n    <StartWhenAvailable>false</StartWhenAvailable>\r\n    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>\r\n    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n    <Enabled>true</Enabled>\r\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n    <Priority>2</Priority>\r\n  </Settings>\r\n  <Actions Context=\"Author\"><Exec><Command>\"{X(exe)}\"</Command><WorkingDirectory>{X(Path.GetDirectoryName(exe) ?? "")}</WorkingDirectory></Exec></Actions>\r\n</Task>";
+			string text = Path.Combine(Path.GetTempPath(), "tabby-dock-task.xml");
 			try
 			{
-				File.Delete(text);
+				File.WriteAllText(text, contents, Encoding.Unicode);
+				return Schtasks($"/create /tn \"{"Tabby Dock"}\" /xml \"{text}\" /f");
 			}
-			catch (Exception)
+			finally
 			{
+				try
+				{
+					File.Delete(text);
+				}
+				catch (Exception)
+				{
+				}
 			}
 		}
 		static string X(string v)

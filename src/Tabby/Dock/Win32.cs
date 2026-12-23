@@ -876,6 +876,23 @@ internal static class Win32
 		SetWindowPos(window, on ? HwndTopmost : HwndNoTopmost, 0, 0, 0, 0, 19u);
 	}
 
+	[DllImport("user32.dll")]
+	private static extern bool ChangeWindowMessageFilterEx(nint window, uint message, uint action, nint changeInfo);
+
+	public static void AllowCopyData(nint window)
+	{
+		if (window != 0)
+		{
+			try
+			{
+				ChangeWindowMessageFilterEx(window, 74u, 1u, 0);
+			}
+			catch (Exception)
+			{
+			}
+		}
+	}
+
 	public static void AddExStyle(nint window, long add, long remove = 0L)
 	{
 		long num = GetWindowLongPtr(window, -20);

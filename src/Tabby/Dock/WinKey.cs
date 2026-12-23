@@ -84,7 +84,11 @@ public static class WinKey
 
 	private const ushort RWin = 92;
 
+	private const ushort VkShift = 16;
+
 	private const ushort VkControl = 17;
+
+	private const ushort VkMenu = 18;
 
 	private const ushort VkLControl = 162;
 
@@ -107,6 +111,8 @@ public static class WinKey
 	private static bool _want;
 
 	private static bool _winDown;
+
+	private static uint _winVk;
 
 	private static long _downAt;
 
@@ -155,6 +161,7 @@ public static class WinKey
 		{
 			want = _want;
 			_winDown = false;
+			_winVk = 0u;
 			_other = false;
 		}
 		if (want)
@@ -175,6 +182,7 @@ public static class WinKey
 			SystemEvents.SessionSwitch += (_, _) =>
 			{
 				_winDown = false;
+				_winVk = 0u;
 				_other = false;
 				_withCtrl = false;
 			};
@@ -213,6 +221,7 @@ public static class WinKey
 			}
 			_threadId = 0u;
 			_winDown = false;
+			_winVk = 0u;
 			_other = false;
 			_withCtrl = false;
 		}
@@ -224,6 +233,7 @@ public static class WinKey
 		Thread? t = _thread;
 		_thread = null;
 		_winDown = false;
+		_winVk = 0u;
 		_other = false;
 		_withCtrl = false;
 		if (tid != 0)
@@ -252,46 +262,61 @@ public static class WinKey
 			{
 				if (isWin && isDown)
 				{
-					bool fresh = !_winDown || (GetAsyncKeyState((int)vkCode) & 0x8000) == 0 || Environment.TickCount64 - _downAt > 5000;
-					if (fresh)
+					bool stale = _winDown && Environment.TickCount64 - _downAt > 5000 && (GetAsyncKeyState((int)_winVk) & 0x8000) == 0;
+					if (!_winDown || stale)
 					{
-						_other = false;
-						_withCtrl = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+						_winDown = true;
+						_winVk = vkCode;
 						_downAt = Environment.TickCount64;
+						_withCtrl = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+						_other = (GetAsyncKeyState(VkShift) & 0x8000) != 0 || (GetAsyncKeyState(VkMenu) & 0x8000) != 0;
 					}
-					_winDown = true;
+					else if (vkCode != _winVk)
+					{
+						_other = true;
+					}
 				}
 				else if (isDown && _winDown && isCtrl)
 				{
 					_withCtrl = true;
 				}
-				else if (isDown && _winDown && !isWin)
+				else if ((isDown || isUp) && _winDown && !isWin && !isCtrl)
 				{
 					_other = true;
 				}
 				else if (isWin && isUp && _winDown)
 				{
-					_winDown = false;
-					if (!_other)
+					bool matches = vkCode == _winVk;
+					bool timedOut = Environment.TickCount64 - _downAt > 5000;
+					if (!matches)
 					{
-						if (_withCtrl)
+						_other = true;
+					}
+					else
+					{
+						_winDown = false;
+						_winVk = 0u;
+						if (!_other && !timedOut)
 						{
-							bool ctrlHeld = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
-							if (SendStartMenu((ushort)vkCode, ctrlHeld))
+							if (_withCtrl)
 							{
-								return 1;
+								bool ctrlHeld = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+								if (SendStartMenu((ushort)vkCode, ctrlHeld))
+								{
+									return 1;
+								}
 							}
-						}
-						else
-						{
-							bool masked = SendMaskAndRelease((ushort)vkCode);
-							Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+							else
 							{
-								DockWindow.ToggleLauncherHere(fromWinKey: true);
-							});
-							if (masked)
-							{
-								return 1;
+								bool masked = SendMaskAndRelease((ushort)vkCode);
+								Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+								{
+									DockWindow.ToggleLauncherHere(fromWinKey: true);
+								});
+								if (masked)
+								{
+									return 1;
+								}
 							}
 						}
 					}
