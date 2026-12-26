@@ -172,6 +172,7 @@ public static class ThemeManager
 		Put("Logo", accent2 + text, () => Frozen(new LinearGradientBrush(accent, second, new Point(0.0, 0.0), new Point(1.0, 1.0))));
 		Put("Bar", $"{text}{tint:F3}{s.Blur}", () => Gradient(WithAlpha(top, tint), WithAlpha(bottom, Math.Min(1.0, tint + 0.06)), Current.Diagonal));
 		Put("Flyout", text, () => Gradient(WithAlpha(Lighten(panelTop, 0.04), 0.965), WithAlpha(panelBottom, 0.975), Current.Diagonal));
+		Put("SubMenu", text, () => Gradient(WithAlpha(Lighten(panelTop, 0.06), 0.99), WithAlpha(Darken(panelBottom, 0.04), 0.992), Current.Diagonal));
 		Put("Preview", text, () => Gradient(WithAlpha(Lighten(panelTop, 0.03), 0.78), WithAlpha(panelBottom, 0.86), Current.Diagonal));
 		Put("Island", "", () => Solid(Color.FromArgb(17, byte.MaxValue, byte.MaxValue, byte.MaxValue)));
 		Put("IslandHover", "", () => Solid(Color.FromArgb(28, byte.MaxValue, byte.MaxValue, byte.MaxValue)));
@@ -192,7 +193,7 @@ public static class ThemeManager
 		Put("TextDim", "", () => Solid(Hex("#A4A5B2")));
 		Put("TextFaint", "", () => Solid(Hex("#6E6F7C")));
 		Put("Danger", "", () => Solid(Hex("#FF6B6B")));
-		Motion.On = s.Animations;
+		Motion.Configure(s);
 		Ui.HoverLight = s.HoverLight;
 		Ui.BoldText = s.BoldText;
 		Ui.IconWeight = s.IconWeight;

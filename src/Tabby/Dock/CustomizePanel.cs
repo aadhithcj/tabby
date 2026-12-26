@@ -779,7 +779,19 @@ public sealed class CustomizePanel : Flyout
 			{
 				_s.Animations = v;
 				Save(rebuild: true);
-			}), "Smooth open/close motion across the dock and flyouts")));
+			}), "Smooth open/close motion across the dock and flyouts"),
+			Line("Motion style", Ui.Segmented(new string[2] { "Springy", "Calm" }, _s.MotionStyle, (string v) =>
+			{
+				_s.MotionStyle = v;
+				ThemeManager.Apply(_s);
+				Save();
+			}), "Calm removes overshoot bounce while keeping smooth easing"),
+			Line("Motion speed", Ui.Segmented(new string[3] { "Relaxed", "Normal", "Snappy" }, _s.MotionSpeed, (string v) =>
+			{
+				_s.MotionSpeed = v;
+				ThemeManager.Apply(_s);
+				Save();
+			}), "Scales dock, panel and icon animation speed")));
 
 		behaviorPage.Children.Add(GroupCard(
 			Spotted(Ui.Row("\ue946", "Show the welcome again", () =>

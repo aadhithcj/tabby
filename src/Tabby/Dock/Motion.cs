@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -20,17 +21,48 @@ public static class Motion
 		EasingMode = EasingMode.EaseOut
 	});
 
-	public static readonly IEasingFunction Spring = Smooth;
+	public static readonly IEasingFunction Retreat = Freeze(new QuadraticEase
+	{
+		EasingMode = EasingMode.EaseOut
+	});
 
-	public static readonly IEasingFunction Bouncy = Out;
+	private static readonly IEasingFunction SoftSpring = Freeze(new SpringEase
+	{
+		Damping = 0.72
+	});
 
-	public static readonly IEasingFunction Calm = Out;
+	private static readonly IEasingFunction LiveSpring = Freeze(new SpringEase
+	{
+		Damping = 0.56
+	});
+
+	public static IEasingFunction Spring => CalmMode ? Smooth : SoftSpring;
+
+	public static IEasingFunction Bouncy => CalmMode ? Out : LiveSpring;
+
+	public static IEasingFunction Calm => CalmMode ? Out : Smooth;
 
 	public static bool On { get; set; } = true;
 
+	public static bool CalmMode { get; set; }
+
+	public static double SpeedScale { get; set; } = 1.0;
+
+	public static void Configure(DockSettings s)
+	{
+		On = s.Animations && SystemParameters.ClientAreaAnimation;
+		CalmMode = string.Equals(s.MotionStyle, "Calm", StringComparison.OrdinalIgnoreCase);
+		SpeedScale = s.MotionSpeed switch
+		{
+			"Relaxed" => 1.38,
+			"Snappy" => 0.71,
+			_ => 1.0
+		};
+	}
+
 	public static TimeSpan Ms(double ms)
 	{
-		return TimeSpan.FromMilliseconds(On ? (ms * 0.55) : 1.0);
+		return TimeSpan.FromMilliseconds(On ? Math.Max(1.0, ms * Speed * SpeedScale) : 1.0);
 	}
 
 	private static IEasingFunction Freeze(EasingFunctionBase e)
@@ -39,12 +71,51 @@ public static class Motion
 		return e;
 	}
 
+	public static int DesiredFps { get; } = DetectRefreshRate();
+
+	private static int DetectRefreshRate()
+	{
+		try
+		{
+			nint dc = GetDC(0);
+			if (dc != 0)
+			{
+				try
+				{
+					int hz = GetDeviceCaps(dc, 116);
+					if (hz >= 60 && hz <= 240)
+					{
+						return hz;
+					}
+				}
+				finally
+				{
+					ReleaseDC(0, dc);
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return 120;
+	}
+
+	[DllImport("user32.dll")]
+	private static extern nint GetDC(nint hwnd);
+
+	[DllImport("user32.dll")]
+	private static extern int ReleaseDC(nint hwnd, nint dc);
+
+	[DllImport("gdi32.dll")]
+	private static extern int GetDeviceCaps(nint hdc, int index);
+
 	public static void To(IAnimatable target, DependencyProperty property, double to, double ms, IEasingFunction? ease = null, Action? done = null, double? from = null)
 	{
 		DoubleAnimation doubleAnimation = new DoubleAnimation(to, Ms(ms))
 		{
 			EasingFunction = (ease ?? Out)
 		};
+		Timeline.SetDesiredFrameRate(doubleAnimation, DesiredFps);
 		if (from.HasValue)
 		{
 			double valueOrDefault = from.GetValueOrDefault();
@@ -68,6 +139,7 @@ public static class Motion
 			{
 				EasingFunction = Out
 			};
+			Timeline.SetDesiredFrameRate(animation, DesiredFps);
 			brush.BeginAnimation(SolidColorBrush.ColorProperty, animation);
 		}
 	}
@@ -145,22 +217,38 @@ public static class Motion
 
 	public static void Hop(UIElement e, double height = 9.0)
 	{
-		if (On)
+		if (!On)
 		{
-			Fx(e).Move.BeginAnimation(animation: new DoubleAnimationUsingKeyFrames
-			{
-				KeyFrames = 
-				{
-					(DoubleKeyFrame)new EasingDoubleKeyFrame(0.0 - height, KeyTime.FromTimeSpan(Ms(150.0)), new CubicEase
-					{
-						EasingMode = EasingMode.EaseOut
-					}),
-					(DoubleKeyFrame)new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(Ms(320.0)), new CubicEase
-					{
-						EasingMode = EasingMode.EaseOut
-					})
-				}
-			}, dp: TranslateTransform.YProperty);
+			return;
+		}
+		var (scale, move) = Fx(e);
+		var rise = new CubicEase { EasingMode = EasingMode.EaseOut };
+		var fall = new CubicEase { EasingMode = EasingMode.EaseIn };
+		double total = CalmMode ? 280.0 : 420.0;
+		var yAnim = new DoubleAnimationUsingKeyFrames();
+		yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0 - height, KeyTime.FromTimeSpan(Ms(total * 0.36)), rise));
+		yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(Ms(total * 0.64)), fall));
+		if (!CalmMode)
+		{
+			yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0 - height * 0.18, KeyTime.FromTimeSpan(Ms(total * 0.80)), rise));
+			yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(Ms(total)), fall));
+		}
+		move.BeginAnimation(TranslateTransform.YProperty, yAnim);
+		if (!CalmMode)
+		{
+			var sx = new DoubleAnimationUsingKeyFrames();
+			sx.KeyFrames.Add(new EasingDoubleKeyFrame(1.08, KeyTime.FromTimeSpan(Ms(total * 0.08)), fall));
+			sx.KeyFrames.Add(new EasingDoubleKeyFrame(0.95, KeyTime.FromTimeSpan(Ms(total * 0.24)), rise));
+			sx.KeyFrames.Add(new EasingDoubleKeyFrame(1.06, KeyTime.FromTimeSpan(Ms(total * 0.66)), fall));
+			sx.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(Ms(total)), rise));
+			scale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
+
+			var sy = new DoubleAnimationUsingKeyFrames();
+			sy.KeyFrames.Add(new EasingDoubleKeyFrame(0.88, KeyTime.FromTimeSpan(Ms(total * 0.08)), fall));
+			sy.KeyFrames.Add(new EasingDoubleKeyFrame(1.07, KeyTime.FromTimeSpan(Ms(total * 0.24)), rise));
+			sy.KeyFrames.Add(new EasingDoubleKeyFrame(0.92, KeyTime.FromTimeSpan(Ms(total * 0.66)), fall));
+			sy.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(Ms(total)), rise));
+			scale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
 		}
 	}
 }

@@ -23,6 +23,14 @@ public sealed class ClipboardPanel : Flyout
 
 	private readonly Border _clearBtn;
 
+	private readonly TextBlock _filterLabel;
+
+	private readonly List<(Border Card, ClipboardHistory.Entry Entry)> _cards = new List<(Border, ClipboardHistory.Entry)>();
+
+	private int _filterMode; // 0 = All, 1 = Pictures, 2 = Texts
+
+	private int _selected;
+
 	public ClipboardPanel()
 		: base(364.0)
 	{
@@ -70,6 +78,18 @@ public sealed class ClipboardPanel : Flyout
 		{
 			ClipboardHistory.Clear(keepPinned: true);
 		}, 1.04, 0.94, _clearBtn);
+		_filterLabel = Ui.Label("All", 11.0, "TextDim", bold: true);
+		Border filterBtn = new Border
+		{
+			CornerRadius = new CornerRadius(10.0),
+			Padding = new Thickness(9.0, 5.0, 9.0, 5.0),
+			Margin = new Thickness(6.0, 0.0, 0.0, 0.0),
+			Child = _filterLabel,
+			VerticalAlignment = VerticalAlignment.Center,
+			ToolTip = Ui.Tip("Cycle filter (Ctrl+Tab)")
+		}.Res(Border.BackgroundProperty, "Field");
+		filterBtn.Press(CycleFilter, 1.04, 0.94, filterBtn);
+		headerRight.Children.Add(filterBtn);
 		headerRight.Children.Add(_clearBtn);
 		Grid header;
 		(header, _badge, _status) = PanelParts.Header("\ue77f", "Clipboard", headerRight);
@@ -120,6 +140,7 @@ public sealed class ClipboardPanel : Flyout
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
 		}));
 		Card.Child = root;
+		PreviewKeyDown += OnKey;
 		Shown += () =>
 		{
 			ClipboardHistory.Changed += OnChanged;
@@ -152,13 +173,105 @@ public sealed class ClipboardPanel : Flyout
 		}
 	}
 
+	private void CycleFilter()
+	{
+		_filterMode = (_filterMode + 1) % 3;
+		_filterLabel.Text = _filterMode switch
+		{
+			1 => "Pictures",
+			2 => "Texts",
+			_ => "All"
+		};
+		_selected = 0;
+		Render();
+	}
+
+	private void OnKey(object sender, KeyEventArgs e)
+	{
+		bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+		if (ctrl && e.Key == Key.Tab)
+		{
+			e.Handled = true;
+			CycleFilter();
+			return;
+		}
+		if (e.Key == Key.Down || e.Key == Key.Up)
+		{
+			if (_cards.Count > 0)
+			{
+				e.Handled = true;
+				SelectIndex(Math.Clamp(_selected + (e.Key == Key.Down ? 1 : -1), 0, _cards.Count - 1));
+			}
+			return;
+		}
+		if (_selected < 0 || _selected >= _cards.Count)
+		{
+			return;
+		}
+		ClipboardHistory.Entry entry = _cards[_selected].Entry;
+		if (e.Key == Key.Return)
+		{
+			e.Handled = true;
+			ActivateEntry(entry, copyOnly: ctrl);
+		}
+		else if (ctrl && e.Key == Key.P)
+		{
+			e.Handled = true;
+			ClipboardHistory.TogglePin(entry.Id);
+		}
+		else if (e.Key == Key.Delete && (string.IsNullOrEmpty(_search.Text) || ctrl))
+		{
+			e.Handled = true;
+			ClipboardHistory.Delete(entry.Id);
+		}
+	}
+
+	private void SelectIndex(int idx)
+	{
+		_selected = idx;
+		for (int i = 0; i < _cards.Count; i++)
+		{
+			var (c, entry) = _cards[i];
+			c.Res(Border.BorderBrushProperty, i == _selected ? "Accent" : (entry.Pinned ? "Accent" : "IslandEdge"));
+			c.Res(Border.BackgroundProperty, i == _selected ? "AccentSoft" : "Field");
+		}
+		if (idx >= 0 && idx < _cards.Count)
+		{
+			_cards[idx].Card.BringIntoView();
+		}
+	}
+
+	private void ActivateEntry(ClipboardHistory.Entry entry, bool copyOnly)
+	{
+		nint target = PreviousWindow;
+		if (copyOnly)
+		{
+			ClipboardHistory.Select(entry.Id);
+			Dismiss();
+		}
+		else
+		{
+			ClipboardHistory.SmartPaste(entry.Id, target);
+			Dismiss(instant: true, handBack: false);
+		}
+	}
+
 	private void Render()
 	{
 		List<ClipboardHistory.Entry> all = ClipboardHistory.All();
 		string q = _search.Text.Trim();
+		IEnumerable<ClipboardHistory.Entry> filtered = all;
+		if (_filterMode == 1)
+		{
+			filtered = filtered.Where(e => e.IsImage);
+		}
+		else if (_filterMode == 2)
+		{
+			filtered = filtered.Where(e => !e.IsImage);
+		}
 		List<ClipboardHistory.Entry> shown = (string.IsNullOrEmpty(q)
-			? all
-			: all.Where(e => e.Text != null && e.Text.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList());
+			? filtered.ToList()
+			: filtered.Where(e => e.Text != null && e.Text.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList());
 		_status.Text = all.Count switch
 		{
 			0 => "Nothing copied yet",
@@ -167,17 +280,22 @@ public sealed class ClipboardPanel : Flyout
 		};
 		_clearBtn.Visibility = (all.Any(e => !e.Pinned) ? Visibility.Visible : Visibility.Collapsed);
 		_list.Children.Clear();
+		_cards.Clear();
 		if (shown.Count == 0)
 		{
+			_selected = -1;
 			_list.Children.Add(PanelParts.Note(string.IsNullOrEmpty(q)
-				? "Copy text or screenshots anywhere and they'll appear here. Click any item to copy it back."
+				? "Copy text or screenshots anywhere and they'll appear here. Click or press Enter to paste."
 				: "No clipboard items match that."));
 			return;
 		}
 		foreach (ClipboardHistory.Entry entry in shown)
 		{
-			_list.Children.Add(BuildItem(entry));
+			Border card = BuildItem(entry);
+			_cards.Add((card, entry));
+			_list.Children.Add(card);
 		}
+		SelectIndex(Math.Clamp(_selected, 0, _cards.Count - 1));
 	}
 
 	private Border BuildItem(ClipboardHistory.Entry entry)
@@ -325,8 +443,7 @@ public sealed class ClipboardPanel : Flyout
 		{
 			if (!pinBtn.IsMouseOver && !delBtn.IsMouseOver && (copyTextBtn == null || !copyTextBtn.IsMouseOver))
 			{
-				ClipboardHistory.Select(entry.Id);
-				Dismiss();
+				ActivateEntry(entry, copyOnly: Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
 			}
 		}, 1.01, 0.98, card);
 		return card;

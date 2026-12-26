@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
 using Windows.UI.Notifications;
 using Windows.UI.Notifications.Management;
 
@@ -21,6 +24,12 @@ internal static class Notifications
 
 	public sealed record Item(uint Id, string App, string Aumid, string Title, string Body, DateTime Time);
 
+	public sealed record OtpCode(string Raw, string Display, string App, DateTime ExpiresAt, uint NotificationId);
+
+	private static readonly Regex OtpKeywordRx = new Regex(@"\b(code|otp|passcode|verification|verify|2fa|two[- ]factor|login|security|pin)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+	private static readonly Regex OtpDigitsRx = new Regex(@"(?<![\d/:-])([A-Za-z]-)?(\d{3}[\s-]\d{3}|\d{4,8})(?![\d/:-])", RegexOptions.Compiled);
+
 	private static readonly object Gate = new object();
 
 	private static AccessState _cachedState = AccessState.Unavailable;
@@ -32,6 +41,14 @@ internal static class Notifications
 	private static long _lastReadAt;
 
 	private static int _reading;
+
+	private static int _listenerHooked;
+
+	private static uint _dismissedOtpId;
+
+	public static OtpCode? LatestOtp { get; private set; }
+
+	public static event Action? OtpChanged;
 
 	public static bool TryGetCached(out AccessState state, out List<Item> items)
 	{
@@ -53,7 +70,44 @@ internal static class Notifications
 
 	public static void Warm()
 	{
+		if (Interlocked.Exchange(ref _listenerHooked, 1) == 0)
+		{
+			_ = Task.Run(() =>
+			{
+				try
+				{
+					UserNotificationListener.Current.NotificationChanged += (_, _) =>
+					{
+						_ = ReadAsync();
+					};
+				}
+				catch (Exception)
+				{
+				}
+			});
+		}
 		_ = ReadAsync();
+	}
+
+	public static void DismissOtp()
+	{
+		OtpCode? cur = LatestOtp;
+		if (cur != null)
+		{
+			_dismissedOtpId = cur.NotificationId;
+			LatestOtp = null;
+			Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OtpChanged?.Invoke());
+		}
+	}
+
+	public static void ClearExpiredOtp()
+	{
+		OtpCode? cur = LatestOtp;
+		if (cur != null && DateTime.Now >= cur.ExpiresAt)
+		{
+			LatestOtp = null;
+			Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OtpChanged?.Invoke());
+		}
 	}
 
 	public static async Task<(AccessState State, List<Item> Items)> ReadAsync()
@@ -149,6 +203,47 @@ internal static class Notifications
 			_cachedItems = new List<Item>(items);
 			_hasCache = true;
 			_lastReadAt = Environment.TickCount64;
+		}
+		DetectOtp(items);
+	}
+
+	private static void DetectOtp(List<Item> items)
+	{
+		DateTime now = DateTime.Now;
+		OtpCode? next = null;
+		foreach (Item item in items)
+		{
+			if (item.Id == _dismissedOtpId || now - item.Time > TimeSpan.FromMinutes(2))
+			{
+				continue;
+			}
+			string combined = item.Title + " " + item.Body;
+			if (!OtpKeywordRx.IsMatch(combined))
+			{
+				continue;
+			}
+			Match m = OtpDigitsRx.Match(combined);
+			if (!m.Success)
+			{
+				continue;
+			}
+			string digits = new string(m.Groups[2].Value.Where(char.IsDigit).ToArray());
+			if (digits.Length < 4 || digits.Length > 8)
+			{
+				continue;
+			}
+			if (digits.Length == 4 && (digits.StartsWith("19") || digits.StartsWith("20")))
+			{
+				continue;
+			}
+			string display = digits.Length == 6 ? (digits.Substring(0, 3) + " " + digits.Substring(3, 3)) : digits;
+			next = new OtpCode(digits, display, item.App, item.Time.AddMinutes(2), item.Id);
+			break;
+		}
+		if (!Equals(next, LatestOtp))
+		{
+			LatestOtp = next;
+			Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OtpChanged?.Invoke());
 		}
 	}
 

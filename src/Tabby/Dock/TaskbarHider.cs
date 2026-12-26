@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows;
 
 namespace Tabby.Dock;
 
@@ -34,7 +36,70 @@ internal static class TaskbarHider
 
 	private static HashSet<nint> _allowed = new HashSet<nint>();
 
+	private static readonly object _askGate = new object();
+
+	private static readonly Queue<Action> _askQueue = new Queue<Action>();
+
+	private static Thread? _askThread;
+
 	public static bool IsHidden => _thread != null;
+
+	private static void EnqueueAsk(Action job)
+	{
+		lock (_askGate)
+		{
+			_askQueue.Enqueue(job);
+			if (_askThread == null)
+			{
+				_askThread = new Thread(AskLoop)
+				{
+					IsBackground = true,
+					Name = "Tabby taskbar ask"
+				};
+				_askThread.Start();
+			}
+			Monitor.PulseAll(_askGate);
+		}
+	}
+
+	private static void AskLoop()
+	{
+		while (true)
+		{
+			Action job;
+			lock (_askGate)
+			{
+				while (_askQueue.Count == 0)
+				{
+					Monitor.Wait(_askGate);
+				}
+				job = _askQueue.Dequeue();
+			}
+			try
+			{
+				job();
+			}
+			catch (Exception)
+			{
+			}
+		}
+	}
+
+	private static void DrainAsk(TimeSpan timeout)
+	{
+		using ManualResetEventSlim done = new ManualResetEventSlim(initialState: false);
+		EnqueueAsk(done.Set);
+		long deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+		while (!done.Wait(5))
+		{
+			if (Environment.TickCount64 >= deadline)
+			{
+				break;
+			}
+			// Pump sent messages so Explorer cannot deadlock waiting on our window during shutdown.
+			PeekMessage(out _, 0, 0u, 0u, 4194304u);
+		}
+	}
 
 	public static void AllowOn(IReadOnlyCollection<nint> monitors)
 	{
@@ -80,24 +145,6 @@ internal static class TaskbarHider
 		{
 			return;
 		}
-		nint num = Win32.ExplorerTray();
-		if (num != 0)
-		{
-			uint state = GetState(num);
-			uint? taskbarRestoreState = settings.TaskbarRestoreState;
-			uint valueOrDefault = taskbarRestoreState.GetValueOrDefault();
-			if (!taskbarRestoreState.HasValue)
-			{
-				valueOrDefault = state;
-				uint? taskbarRestoreState2 = valueOrDefault;
-				settings.TaskbarRestoreState = taskbarRestoreState2;
-				settings.Save();
-			}
-			if ((state & 1) == 0)
-			{
-				SetState(num, 1u);
-			}
-		}
 		HideAll();
 		_thread = new Thread(Watch)
 		{
@@ -105,18 +152,46 @@ internal static class TaskbarHider
 			Name = "Tabby taskbar guard"
 		};
 		_thread.Start();
+		bool needsSave = !settings.TaskbarRestoreState.HasValue;
+		EnqueueAsk(() =>
+		{
+			nint num = Win32.ExplorerTray();
+			if (num == 0)
+			{
+				return;
+			}
+			uint state = GetState(num);
+			if (needsSave)
+			{
+				Application.Current?.Dispatcher.BeginInvoke((Action)(() =>
+				{
+					if (!settings.TaskbarRestoreState.HasValue)
+					{
+						settings.TaskbarRestoreState = state;
+						settings.Save();
+					}
+				}));
+			}
+			if ((state & 1) == 0)
+			{
+				SetState(num, 1u);
+			}
+		});
 	}
 
 	public static void Reapply()
 	{
 		if (_thread != null)
 		{
-			nint num = Win32.ExplorerTray();
-			if (num != 0)
-			{
-				SetState(num, 1u);
-			}
 			HideAll();
+			EnqueueAsk(() =>
+			{
+				nint num = Win32.ExplorerTray();
+				if (num != 0)
+				{
+					SetState(num, 1u);
+				}
+			});
 		}
 	}
 
@@ -128,6 +203,7 @@ internal static class TaskbarHider
 			_thread.Join(500);
 			_thread = null;
 		}
+		DrainAsk(TimeSpan.FromMilliseconds(1500));
 		nint num = Win32.ExplorerTray();
 		if (settings.HideWindowsTaskbar)
 		{
@@ -246,6 +322,9 @@ internal static class TaskbarHider
 
 	[DllImport("user32.dll")]
 	private static extern int GetMessage(out Msg msg, nint hwnd, uint min, uint max);
+
+	[DllImport("user32.dll")]
+	private static extern bool PeekMessage(out Msg msg, nint hwnd, uint min, uint max, uint remove);
 
 	[DllImport("user32.dll")]
 	private static extern bool TranslateMessage(ref Msg msg);

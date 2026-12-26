@@ -9,27 +9,163 @@ namespace Tabby.Dock;
 
 internal sealed class GlassSurface : Grid
 {
-	private readonly Image _wall = new Image
+	private sealed class PaintLayer : FrameworkElement
 	{
-		Stretch = Stretch.Fill,
-		IsHitTestVisible = false,
-		Opacity = 0.0
-	};
+		public static readonly DependencyProperty TintBrushProperty = DependencyProperty.Register(
+			"TintBrush", typeof(Brush), typeof(PaintLayer),
+			new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-	private readonly Canvas _layer = new Canvas
+		public static readonly DependencyProperty WallOpacityProperty = DependencyProperty.Register(
+			"WallOpacity", typeof(double), typeof(PaintLayer),
+			new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+		private readonly Pen _edgePen;
+
+		private BitmapSource? _wallSource;
+
+		private ImageBrush? _wallBrush;
+
+		private Size _wallSize;
+
+		private Rect _shape;
+
+		private double _radius;
+
+		private double _lift;
+
+		public double WallOpacity
+		{
+			get => (double)GetValue(WallOpacityProperty);
+			set => SetValue(WallOpacityProperty, value);
+		}
+
+		public PaintLayer()
+		{
+			IsHitTestVisible = false;
+			RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.LowQuality);
+			SetResourceReference(TintBrushProperty, "Bar");
+			LinearGradientBrush edgeBrush = new LinearGradientBrush(
+				Color.FromArgb(34, byte.MaxValue, byte.MaxValue, byte.MaxValue),
+				Color.FromArgb(8, byte.MaxValue, byte.MaxValue, byte.MaxValue),
+				90.0);
+			edgeBrush.Freeze();
+			_edgePen = new Pen(edgeBrush, 1.0);
+			_edgePen.Freeze();
+			SizeChanged += (_, _) => SyncWallViewport();
+		}
+
+		public bool HasWall => _wallSource != null;
+
+		public void SetWallSource(BitmapSource? source)
+		{
+			_wallSource = source;
+			if (source == null)
+			{
+				_wallBrush = null;
+				InvalidateVisual();
+				return;
+			}
+			_wallSize = RenderSize;
+			_wallBrush = new ImageBrush(source)
+			{
+				Stretch = Stretch.Fill,
+				ViewportUnits = BrushMappingMode.Absolute,
+				Viewport = new Rect(0.0, 0.0, Math.Max(1.0, _wallSize.Width), Math.Max(1.0, _wallSize.Height))
+			};
+			if (_wallBrush.CanFreeze)
+			{
+				_wallBrush.Freeze();
+			}
+			InvalidateVisual();
+		}
+
+		private void SyncWallViewport()
+		{
+			if (_wallSource == null)
+			{
+				return;
+			}
+			Size cur = RenderSize;
+			if (Math.Abs(cur.Width - _wallSize.Width) > 0.5 || Math.Abs(cur.Height - _wallSize.Height) > 0.5)
+			{
+				_wallSize = cur;
+				_wallBrush = new ImageBrush(_wallSource)
+				{
+					Stretch = Stretch.Fill,
+					ViewportUnits = BrushMappingMode.Absolute,
+					Viewport = new Rect(0.0, 0.0, Math.Max(1.0, cur.Width), Math.Max(1.0, cur.Height))
+				};
+				if (_wallBrush.CanFreeze)
+				{
+					_wallBrush.Freeze();
+				}
+				InvalidateVisual();
+			}
+		}
+
+		public void SetShape(Rect shape, double radius, double lift)
+		{
+			if (!shape.Equals(_shape) || Math.Abs(radius - _radius) > 0.01 || Math.Abs(lift - _lift) > 0.002)
+			{
+				_shape = shape;
+				_radius = radius;
+				_lift = lift;
+				InvalidateVisual();
+			}
+		}
+
+		protected override void OnRender(DrawingContext dc)
+		{
+			if (_shape.Width <= 0.0 || _shape.Height <= 0.0)
+			{
+				return;
+			}
+			double r = Math.Max(0.0, _radius);
+			double wo = WallOpacity;
+			if (_wallBrush != null && wo > 0.01)
+			{
+				if (_wallSize.Width <= 0.5 || _wallSize.Height <= 0.5)
+				{
+					SyncWallViewport();
+				}
+				if (wo < 0.999)
+				{
+					dc.PushOpacity(wo);
+					dc.DrawRoundedRectangle(_wallBrush, null, _shape, r, r);
+					dc.Pop();
+				}
+				else
+				{
+					dc.DrawRoundedRectangle(_wallBrush, null, _shape, r, r);
+				}
+			}
+			if (GetValue(TintBrushProperty) is Brush tint)
+			{
+				dc.DrawRoundedRectangle(tint, null, _shape, r, r);
+			}
+			if (_lift > 0.01 && _shape.Width > 1.0 && _shape.Height > 1.0)
+			{
+				Rect er = new Rect(_shape.X + 0.5, _shape.Y + 0.5, _shape.Width - 1.0, _shape.Height - 1.0);
+				double erR = Math.Max(0.0, r - 0.5);
+				if (_lift < 0.999)
+				{
+					dc.PushOpacity(_lift);
+					dc.DrawRoundedRectangle(null, _edgePen, er, erR, erR);
+					dc.Pop();
+				}
+				else
+				{
+					dc.DrawRoundedRectangle(null, _edgePen, er, erR, erR);
+				}
+			}
+		}
+	}
+
+	private readonly PaintLayer _paint = new PaintLayer();
+
+	private readonly Canvas _shadowLayer = new Canvas
 	{
 		IsHitTestVisible = false
-	};
-
-	private readonly Border _tint = new Border
-	{
-		IsHitTestVisible = false
-	};
-
-	private readonly Border _edge = new Border
-	{
-		IsHitTestVisible = false,
-		BorderThickness = new Thickness(1.0)
 	};
 
 	private readonly Border _shadow = new Border
@@ -44,13 +180,9 @@ internal sealed class GlassSurface : Grid
 
 	private Rect _shadowBase;
 
-	private readonly RectangleGeometry _clip = new RectangleGeometry();
-
 	public GlassSurface()
 	{
 		IsHitTestVisible = false;
-		RenderOptions.SetBitmapScalingMode(_wall, BitmapScalingMode.LowQuality);
-		_wall.Clip = _clip;
 		_shadow.Effect = new BlurEffect
 		{
 			Radius = 16.0,
@@ -65,52 +197,46 @@ internal sealed class GlassSurface : Grid
 				(Transform)_shadowMove
 			}
 		};
-		_tint.Res(Border.BackgroundProperty, "Bar");
-		_edge.BorderBrush = new LinearGradientBrush(Color.FromArgb(34, byte.MaxValue, byte.MaxValue, byte.MaxValue), Color.FromArgb(8, byte.MaxValue, byte.MaxValue, byte.MaxValue), 90.0);
-		_layer.Children.Add(_shadow);
-		_layer.Children.Add(_tint);
-		_layer.Children.Add(_edge);
-		Children.Add(_wall);
-		Children.Add(_layer);
+		_shadowLayer.Children.Add(_shadow);
+		Children.Add(_shadowLayer);
+		Children.Add(_paint);
 	}
 
 	public void SetWallpaper(BitmapSource? image, bool instant = false)
 	{
 		if (image == null)
 		{
-			Motion.Fade(_wall, 0.0, 200.0, () =>
+			Motion.To(_paint, PaintLayer.WallOpacityProperty, 0.0, 200.0, Motion.Out, () =>
 			{
-				if (_wall.Opacity < 0.01)
+				if (_paint.WallOpacity < 0.01)
 				{
-					_wall.Source = null;
+					_paint.SetWallSource(null);
 				}
 			});
 			return;
 		}
-		bool flag = _wall.Source == null;
-		_wall.Source = image;
-		if (flag && !instant)
+		bool wasEmpty = !_paint.HasWall;
+		_paint.SetWallSource(image);
+		if (wasEmpty && !instant)
 		{
-			Motion.Fade(_wall, 1.0, 260.0);
+			Motion.To(_paint, PaintLayer.WallOpacityProperty, 1.0, 260.0, Motion.Out);
 			return;
 		}
-		_wall.BeginAnimation(UIElement.OpacityProperty, null);
-		_wall.Opacity = 1.0;
+		_paint.BeginAnimation(PaintLayer.WallOpacityProperty, null);
+		_paint.WallOpacity = 1.0;
 	}
 
 	public void SetShape(Rect shape, double radius, double lift, bool animating = false)
 	{
-		_clip.Rect = shape;
-		RectangleGeometry clip = _clip;
-		double radiusX = (_clip.RadiusY = radius);
-		clip.RadiusX = radiusX;
-		Place(_tint, shape, radius);
-		Place(_edge, shape, radius);
-		_edge.Opacity = lift;
+		_paint.SetShape(shape, radius, lift);
 		Rect sr = new Rect(shape.X + 10.0, shape.Y + 6.0, Math.Max(0.0, shape.Width - 20.0), Math.Max(0.0, shape.Height - 6.0));
 		if (!animating || _shadowBase.Width <= 0.0 || _shadowBase.Height <= 0.0)
 		{
-			Place(_shadow, sr, radius);
+			Canvas.SetLeft(_shadow, sr.X);
+			Canvas.SetTop(_shadow, sr.Y);
+			_shadow.Width = sr.Width;
+			_shadow.Height = sr.Height;
+			_shadow.CornerRadius = new CornerRadius(radius);
 			_shadowBase = sr;
 			_shadowScale.ScaleX = 1.0;
 			_shadowScale.ScaleY = 1.0;
@@ -125,14 +251,5 @@ internal sealed class GlassSurface : Grid
 			_shadowMove.Y = sr.Y - _shadowBase.Y;
 		}
 		_shadow.Opacity = 0.55 * lift;
-	}
-
-	private static void Place(Border b, Rect r, double radius)
-	{
-		Canvas.SetLeft(b, r.X);
-		Canvas.SetTop(b, r.Y);
-		b.Width = r.Width;
-		b.Height = r.Height;
-		b.CornerRadius = new CornerRadius(radius);
 	}
 }

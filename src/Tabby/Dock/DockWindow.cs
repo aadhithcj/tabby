@@ -120,9 +120,19 @@ public sealed class DockWindow : Window
 
 	private int _wallJob;
 
-	private static nint _moveHookAll;
+	private static nint _fgHook;
 
-	private static Win32.WinEventProc? _movedAll;
+	private static Win32.WinEventProc? _fgProc;
+
+	private static nint _moveEndHook;
+
+	private static Win32.WinEventProc? _moveEndProc;
+
+	private static nint _moveHookThread;
+
+	private static Win32.WinEventProc? _movedThreadProc;
+
+	private static long _lastMoveHookAt;
 
 	private static WindowTracker? _tracker;
 
@@ -466,27 +476,45 @@ public sealed class DockWindow : Window
 			{
 				App.Log(new InvalidOperationException("Ctrl+Alt+O is taken by another app; the screen OCR hotkey is off."));
 			}
-			if (AnyTray())
+			if (!App.TryMode && AnyTray())
 			{
 				TrayHost.Start();
 				TrayHost.SetBounds(_placed);
 			}
 		}
-		if (_moveHookAll == 0)
+		if (_fgHook == 0)
 		{
-			_movedAll = (nint _, uint _, nint _, int idObject, int idChild, uint _, uint _) =>
+			_movedThreadProc = (nint _, uint _, nint window, int idObject, int idChild, uint _, uint _) =>
 			{
-				if (idObject != 0 || idChild != 0)
+				if (idObject != 0 || idChild != 0 || window == 0)
 				{
 					return;
 				}
-				foreach (DockWindow item in All)
+				long now = Environment.TickCount64;
+				if (now - _lastMoveHookAt < 45 || Win32.GetAncestor(window, 2u) != window)
 				{
-					item._fillCheck.Stop();
-					item._fillCheck.Start();
+					return;
+				}
+				_lastMoveHookAt = now;
+				ScheduleFillCheck();
+			};
+			_fgProc = (nint _, uint _, nint fg, int idObject, int idChild, uint _, uint _) =>
+			{
+				if (idObject == 0 && idChild == 0)
+				{
+					FollowForegroundMoves(fg);
 				}
 			};
-			_moveHookAll = Win32.SetWinEventHook(32779u, 32779u, 0, _movedAll, 0u, 0u, 2u);
+			_moveEndProc = (nint _, uint _, nint _, int idObject, int idChild, uint _, uint _) =>
+			{
+				if (idObject == 0 && idChild == 0)
+				{
+					ScheduleFillCheck();
+				}
+			};
+			_fgHook = Win32.SetWinEventHook(3u, 3u, 0, _fgProc, 0u, 0u, 2u);
+			_moveEndHook = Win32.SetWinEventHook(11u, 11u, 0, _moveEndProc, 0u, 0u, 2u);
+			FollowForegroundMoves(Win32.GetForegroundWindow());
 		}
 		_fillCheck.Tick += (object? _, EventArgs _) =>
 		{
@@ -817,6 +845,34 @@ public sealed class DockWindow : Window
 		}
 	}
 
+	public static void OpenTrayHere()
+	{
+		if (Flyout.Open is TrayPanel trayPanel)
+		{
+			trayPanel.Dismiss();
+			return;
+		}
+		DockWindow? target = OnActiveScreen();
+		if (target == null)
+		{
+			return;
+		}
+		if (target._steppedBack)
+		{
+			target.SetFullscreenPeek(show: true);
+		}
+		FrameworkElement anchor = (FrameworkElement)(target._islands.FirstOrDefault(((Border Island, string Id) i) => i.Id == "tray").Island ?? (object)target._root ?? target);
+		Flyout.Toggle("tray", anchor, () => new TrayPanel());
+		if (Flyout.Open is TrayPanel opened)
+		{
+			opened.FocusFirst();
+		}
+		else if (target._steppedBack && !Flyout.IsOpenFor(target))
+		{
+			target.SetFullscreenPeek(show: false);
+		}
+	}
+
 	public static void RebuildAll()
 	{
 		foreach (DockWindow item in All.ToList())
@@ -972,6 +1028,10 @@ public sealed class DockWindow : Window
 				}
 				List<FrameworkElement> list = (from id in WidgetOrder(l).Where(byId.ContainsKey)
 					select byId[id]).ToList();
+				if (IsMain)
+				{
+					list.Insert(0, new StatusChipIsland(metrics));
+				}
 				if (IsMain && Updater.ShowOnDock(settings))
 				{
 					list.Insert(0, new UpdateIsland(metrics));
@@ -1159,7 +1219,10 @@ public sealed class DockWindow : Window
 				});
 				stackPanel.Children.Add(border);
 			}
-			item.Margin = new Thickness(((stackPanel.Children.Count == 0) | minimal) ? 0.0 : m.Gap, 0.0, 0.0, 0.0);
+			if (!(item is StatusChipIsland))
+			{
+				item.Margin = new Thickness(((stackPanel.Children.Count == 0) | minimal) ? 0.0 : m.Gap, 0.0, 0.0, 0.0);
+			}
 			item.VerticalAlignment = VerticalAlignment.Center;
 			stackPanel.Children.Add(item);
 		}
@@ -1398,7 +1461,7 @@ public sealed class DockWindow : Window
 		if (_hwnd != 0 && !Nullable.Equals(area, _region))
 		{
 			_region = area;
-			Win32.SetRegion(_hwnd, area, IsVisible);
+			Win32.SetRegion(_hwnd, area, IsVisible && !_fillMoving);
 		}
 	}
 
@@ -1675,9 +1738,22 @@ public sealed class DockWindow : Window
 		{
 			_reserveSoon?.Stop();
 			_reserveVersion++;
-			Stopwatch stopwatch = Stopwatch.StartNew();
-			_reserved = _appBar.Reserve(_hwnd, bounds, num);
-			Perf.Note($"reserved {num} in {stopwatch.ElapsedMilliseconds} ms");
+			if (App.TryMode)
+			{
+				_reserved = new Win32.Rect
+				{
+					Left = bounds.Left,
+					Right = bounds.Right,
+					Top = display.Work.Bottom - num,
+					Bottom = display.Work.Bottom
+				};
+			}
+			else
+			{
+				Stopwatch stopwatch = Stopwatch.StartNew();
+				_reserved = _appBar.Reserve(_hwnd, bounds, num);
+				Perf.Note($"reserved {num} in {stopwatch.ElapsedMilliseconds} ms");
+			}
 			ScreensLog.Note(this, $"reserved {num}px on {ScreensLog.R(bounds)} -> {ScreensLog.R(_reserved)}");
 			_reservedHeight = num;
 			_reservedAt = Environment.TickCount64;
@@ -1825,7 +1901,8 @@ public sealed class DockWindow : Window
 					if (Win32.IsZoomed(handle2))
 					{
 						flag = true;
-						FitOnce(handle2);
+						nint zoomedHandle = handle2;
+						Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() => FitOnce(zoomedHandle)));
 					}
 					else if (Win32.FrameBounds(handle2, out rect) && rect.Width > 120 && rect.Bottom >= num - num2 && rect.Top < num && rect.Right > bounds.Left && rect.Left < bounds.Right)
 					{
@@ -2123,6 +2200,11 @@ public sealed class DockWindow : Window
 			if (num == 32774)
 			{
 				Attention.Flash(lParam);
+				WindowTracker.NotifyShellEvent(lParam, flashed: true);
+			}
+			else if (num == 1)
+			{
+				WindowTracker.NotifyShellEvent(lParam, flashed: false);
 			}
 			else if ((num == 2 || num == 4 || num == 32772) ? true : false)
 			{
@@ -2283,14 +2365,53 @@ public sealed class DockWindow : Window
 		{
 			_tracker?.Dispose();
 			_tracker = null;
-			if (_moveHookAll != 0)
+			if (_moveHookThread != 0)
 			{
-				Win32.UnhookWinEvent(_moveHookAll);
-				_moveHookAll = 0;
-				_movedAll = null;
+				Win32.UnhookWinEvent(_moveHookThread);
+				_moveHookThread = 0;
 			}
+			if (_fgHook != 0)
+			{
+				Win32.UnhookWinEvent(_fgHook);
+				_fgHook = 0;
+			}
+			if (_moveEndHook != 0)
+			{
+				Win32.UnhookWinEvent(_moveEndHook);
+				_moveEndHook = 0;
+			}
+			_movedThreadProc = null;
+			_fgProc = null;
+			_moveEndProc = null;
 		}
 		_appBar.Dispose();
 		base.OnClosed(e);
+	}
+
+	private static void ScheduleFillCheck()
+	{
+		foreach (DockWindow item in All)
+		{
+			item._fillCheck.Stop();
+			item._fillCheck.Start();
+		}
+	}
+
+	private static void FollowForegroundMoves(nint fg)
+	{
+		if (_moveHookThread != 0)
+		{
+			Win32.UnhookWinEvent(_moveHookThread);
+			_moveHookThread = 0;
+		}
+		if (fg == 0 || _movedThreadProc == null)
+		{
+			return;
+		}
+		uint tid = Win32.GetWindowThreadProcessId(fg, out uint pid);
+		if (tid != 0 && pid != (uint)Environment.ProcessId)
+		{
+			_moveHookThread = Win32.SetWinEventHook(32779u, 32779u, 0, _movedThreadProc, 0u, tid, 2u);
+		}
 	}
 }

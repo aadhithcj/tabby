@@ -840,6 +840,7 @@ public sealed class AppsIsland : Border
 			}
 		}
 		entry.View?.Hop();
+		WindowTracker.ExpectFocus(entry.Path ?? text);
 		_s.RecordLaunch(text);
 		AppCatalog.Launch(text, DockWindow.Of(this)?.Display.Handle ?? 0);
 	}

@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
@@ -32,6 +33,103 @@ public sealed class WindowTracker : IDisposable
 	private bool _busy;
 
 	private bool _again;
+
+	private static readonly object _expectGate = new object();
+
+	private static long _expectUntil;
+
+	private static nint _expectWasFg;
+
+	private static string? _expectHint;
+
+	private static HashSet<nint> _expectKnown = new HashSet<nint>();
+
+	public static void ExpectFocus(string? targetOrExe = null)
+	{
+		HashSet<nint> snapshot = new HashSet<nint>();
+		Win32.EnumWindows((nint hwnd, nint _) =>
+		{
+			if (Win32.IsWindowVisible(hwnd))
+			{
+				snapshot.Add(hwnd);
+			}
+			return true;
+		}, 0);
+		string? hint = null;
+		if (!string.IsNullOrWhiteSpace(targetOrExe))
+		{
+			string? name = Path.GetFileNameWithoutExtension(targetOrExe);
+			if (!string.IsNullOrWhiteSpace(name) && !targetOrExe.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+			{
+				hint = name;
+			}
+		}
+		lock (_expectGate)
+		{
+			_expectUntil = Environment.TickCount64 + 2600;
+			_expectWasFg = Win32.GetForegroundWindow();
+			_expectHint = hint;
+			_expectKnown = snapshot;
+		}
+	}
+
+	public static void NotifyShellEvent(nint hwnd, bool flashed)
+	{
+		if (hwnd == 0)
+		{
+			return;
+		}
+		long now = Environment.TickCount64;
+		string? hint;
+		nint wasFg;
+		bool isNew;
+		lock (_expectGate)
+		{
+			if (now > _expectUntil)
+			{
+				return;
+			}
+			hint = _expectHint;
+			wasFg = _expectWasFg;
+			isNew = !_expectKnown.Contains(hwnd);
+		}
+		if (!isNew && !flashed)
+		{
+			return;
+		}
+		if (!Win32.IsWindowVisible(hwnd) || Win32.IsCloaked(hwnd))
+		{
+			return;
+		}
+		Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+		if (pid == 0 || pid == (uint)Environment.ProcessId)
+		{
+			return;
+		}
+		if (!flashed && hint != null)
+		{
+			string? path = Win32.ProcessPath(pid);
+			if (path != null && !string.Equals(Path.GetFileNameWithoutExtension(path), hint, StringComparison.OrdinalIgnoreCase))
+			{
+				return;
+			}
+		}
+		nint curFg = Win32.GetForegroundWindow();
+		Win32.GetWindowThreadProcessId(curFg, out uint curFgPid);
+		if (curFg != 0 && curFg != wasFg && curFgPid != (uint)Environment.ProcessId && !flashed)
+		{
+			lock (_expectGate)
+			{
+				_expectUntil = 0;
+			}
+			return;
+		}
+		lock (_expectGate)
+		{
+			_expectUntil = 0;
+		}
+		Win32.Activate(hwnd);
+	}
 
 	public event Action<IReadOnlyList<WindowInfo>, nint>? Changed;
 
@@ -92,6 +190,7 @@ public sealed class WindowTracker : IDisposable
 		try
 		{
 			var (arg, arg2) = await Task.Run((Func<(IReadOnlyList<WindowInfo>, nint)>)Discover);
+			CheckExpectedWindow(arg, arg2);
 			Changed?.Invoke(arg, arg2);
 		}
 		catch (Exception)
@@ -105,6 +204,44 @@ public sealed class WindowTracker : IDisposable
 				_again = false;
 				Refresh();
 			}
+		}
+	}
+
+	private void CheckExpectedWindow(IReadOnlyList<WindowInfo> list, nint fg)
+	{
+		long now = Environment.TickCount64;
+		string? hint;
+		nint wasFg;
+		HashSet<nint> known;
+		lock (_expectGate)
+		{
+			if (now > _expectUntil)
+			{
+				return;
+			}
+			hint = _expectHint;
+			wasFg = _expectWasFg;
+			known = _expectKnown;
+		}
+		Win32.GetWindowThreadProcessId(fg, out uint fgPid);
+		if (fg != 0 && fg != wasFg && fgPid != _ownPid)
+		{
+			lock (_expectGate)
+			{
+				_expectUntil = 0;
+			}
+			return;
+		}
+		WindowInfo? hit = list.FirstOrDefault((WindowInfo w) =>
+			!known.Contains(w.Handle) &&
+			(hint == null || (w.Path != null && string.Equals(Path.GetFileNameWithoutExtension(w.Path), hint, StringComparison.OrdinalIgnoreCase))));
+		if (hit != null && hit.Handle != fg)
+		{
+			lock (_expectGate)
+			{
+				_expectUntil = 0;
+			}
+			Win32.Activate(hit.Handle);
 		}
 	}
 

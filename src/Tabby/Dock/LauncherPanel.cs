@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -744,6 +745,24 @@ public sealed class LauncherPanel : Flyout
 				Dismiss();
 			}), -2));
 		}
+		if (TryBang(q, out var bangSite, out var bangUrl))
+		{
+			list.Add((ResultRow("\ue774", null, "Search " + bangSite + ": " + q.Substring(q.IndexOf(' ') + 1).Trim(), bangUrl, "Web", (TextBlock _) =>
+			{
+				WindowTracker.ExpectFocus();
+				Dismiss();
+				SystemState.Open(bangUrl, Dock?.Display.Handle ?? 0);
+			}), -2));
+		}
+		else if (TryUrl(q, out var directUrl))
+		{
+			list.Add((ResultRow("\ue774", null, "Open " + directUrl, "Web address", "Web", (TextBlock _) =>
+			{
+				WindowTracker.ExpectFocus();
+				Dismiss();
+				SystemState.Open(directUrl, Dock?.Display.Handle ?? 0);
+			}), -2));
+		}
 		string todo = QuickCommands.TodoText(q);
 		if (todo != null)
 		{
@@ -1125,6 +1144,7 @@ public sealed class LauncherPanel : Flyout
 
 	private void OpenFile(FileHit h)
 	{
+		WindowTracker.ExpectFocus(h.Path);
 		Dismiss();
 		Settings.RecordFile(h.Path);
 		SystemState.Open(h.Path, Dock?.Display.Handle ?? 0);
@@ -1723,26 +1743,174 @@ public sealed class LauncherPanel : Flyout
 		return num;
 	}
 
+	private static bool TryBang(string q, out string site, out string url)
+	{
+		site = "";
+		url = "";
+		string trimmed = q.Trim();
+		int sp = trimmed.IndexOf(' ');
+		if (sp <= 0)
+		{
+			return false;
+		}
+		string key = trimmed.Substring(0, sp).ToLowerInvariant();
+		string rest = trimmed.Substring(sp + 1).Trim();
+		if (rest.Length == 0)
+		{
+			return false;
+		}
+		(string Name, string Base)? hit = key switch
+		{
+			"yt" or "youtube" => ("YouTube", "https://www.youtube.com/results?search_query="),
+			"gh" or "github" => ("GitHub", "https://github.com/search?q="),
+			"wiki" or "w" => ("Wikipedia", "https://en.wikipedia.org/w/index.php?search="),
+			"maps" => ("Google Maps", "https://www.google.com/maps/search/"),
+			"so" => ("Stack Overflow", "https://stackoverflow.com/search?q="),
+			_ => null
+		};
+		if (!hit.HasValue)
+		{
+			return false;
+		}
+		site = hit.Value.Name;
+		url = hit.Value.Base + Uri.EscapeDataString(rest);
+		return true;
+	}
+
+	private static bool TryUrl(string q, out string url)
+	{
+		url = "";
+		string trimmed = q.Trim();
+		if (trimmed.Length < 4 || trimmed.Any(char.IsWhiteSpace))
+		{
+			return false;
+		}
+		if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+		{
+			if (trimmed.Length > 10)
+			{
+				url = trimmed;
+				return true;
+			}
+			return false;
+		}
+		int slash = trimmed.IndexOf('/');
+		string host = (slash >= 0) ? trimmed.Substring(0, slash) : trimmed;
+		int dot = host.LastIndexOf('.');
+		if (dot <= 0 || dot >= host.Length - 2 || host.StartsWith('.'))
+		{
+			return false;
+		}
+		string tld = host.Substring(dot + 1).ToLowerInvariant();
+		bool knownTld = tld is "com" or "org" or "net" or "io" or "dev" or "app" or "ai" or "gg" or "co" or "uk" or "de" or "edu" or "gov" or "me" or "tv" or "xyz" or "rs" or "pl" or "in";
+		if (!knownTld)
+		{
+			return false;
+		}
+		url = "https://" + trimmed;
+		return true;
+	}
+
+	private static string Fold(string text)
+	{
+		string norm = text.Normalize(NormalizationForm.FormD);
+		StringBuilder sb = new StringBuilder(norm.Length);
+		foreach (char ch in norm)
+		{
+			UnicodeCategory uc = CharUnicodeInfo.GetUnicodeCategory(ch);
+			if (uc == UnicodeCategory.NonSpacingMark)
+			{
+				continue;
+			}
+			char c = char.ToLowerInvariant(ch);
+			sb.Append(c switch
+			{
+				'ł' => 'l',
+				'ø' => 'o',
+				'ß' => 's',
+				_ => c
+			});
+		}
+		return sb.ToString();
+	}
+
+	private static bool IsWordStart(string orig, string low, int i)
+	{
+		if (i == 0 || !char.IsLetterOrDigit(low[i - 1]))
+		{
+			return true;
+		}
+		if (i < orig.Length && char.IsUpper(orig[i]) && char.IsLower(orig[i - 1]))
+		{
+			return true;
+		}
+		return char.IsDigit(low[i]) && !char.IsDigit(low[i - 1]);
+	}
+
 	private static int Score(string name, string q)
 	{
-		if (name.StartsWith(q, StringComparison.OrdinalIgnoreCase))
-		{
-			return 0;
-		}
-		string[] source = name.Split(new char[4] { ' ', '-', '.', '_' }, StringSplitOptions.RemoveEmptyEntries);
-		if (source.Any((string w) => w.StartsWith(q, StringComparison.OrdinalIgnoreCase)))
-		{
-			return 1;
-		}
-		if (q.Length > 1 && string.Concat(source.Select((string w) => w[0])).StartsWith(q, StringComparison.OrdinalIgnoreCase))
-		{
-			return 2;
-		}
-		if (!name.Contains(q, StringComparison.OrdinalIgnoreCase))
+		string low = Fold(name);
+		string query = Fold(q.Trim());
+		if (query.Length == 0)
 		{
 			return 9;
 		}
-		return 3;
+		if (low.StartsWith(query, StringComparison.Ordinal))
+		{
+			return 0;
+		}
+		StringBuilder initials = new StringBuilder();
+		for (int i = 0; i < low.Length; i++)
+		{
+			if (char.IsLetterOrDigit(low[i]) && IsWordStart(name, low, i))
+			{
+				initials.Append(low[i]);
+			}
+		}
+		for (int i = 0; i < low.Length; i++)
+		{
+			if (IsWordStart(name, low, i) && low.AsSpan(i).StartsWith(query.AsSpan(), StringComparison.Ordinal))
+			{
+				return 1;
+			}
+		}
+		if (query.Length >= 2 && initials.ToString().StartsWith(query, StringComparison.Ordinal))
+		{
+			return 2;
+		}
+		if (low.Contains(query, StringComparison.Ordinal))
+		{
+			return 3;
+		}
+		if (query.Length >= 3)
+		{
+			for (int s = 0; s < low.Length; s++)
+			{
+				if (low[s] != query[0] || !IsWordStart(name, low, s))
+				{
+					continue;
+				}
+				int at = s;
+				int gaps = 0;
+				bool matched = true;
+				for (int qi = 1; qi < query.Length; qi++)
+				{
+					int next = low.IndexOf(query[qi], at + 1);
+					if (next < 0)
+					{
+						matched = false;
+						break;
+					}
+					gaps += next - (at + 1);
+					at = next;
+				}
+				if (matched && gaps <= query.Length)
+				{
+					return 4;
+				}
+			}
+		}
+		return 9;
 	}
 
 	private void Select(int index)
@@ -1898,6 +2066,7 @@ public sealed class LauncherPanel : Flyout
 
 	private void Launch(AppItem app)
 	{
+		WindowTracker.ExpectFocus(app.Path ?? app.Launch);
 		Dismiss();
 		Settings.RecordLaunch(app.Launch);
 		AppCatalog.Launch(app.Launch, Dock?.Display.Handle ?? 0);

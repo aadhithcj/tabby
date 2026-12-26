@@ -22,6 +22,8 @@ public partial class App : Application
 
 	private static bool _cleaned;
 
+	public static bool TryMode { get; private set; }
+
 	public const nint PinMessageId = 1447316304;
 
 	public const nint QuitMessageId = 1447316305;
@@ -43,6 +45,7 @@ public partial class App : Application
 		bool flag2 = e.Args.Length == 1 && e.Args[0] == "--reload";
 		bool flag3 = e.Args.Length == 1 && e.Args[0] == "--whats-new";
 		bool flag4 = e.Args.Length == 1 && e.Args[0] == "--tour";
+		TryMode = e.Args.Length == 1 && e.Args[0] == "--try";
 		bool flag5 = e.Args.Length == 1;
 		if (flag5)
 		{
@@ -53,7 +56,7 @@ public partial class App : Application
 		bool flag7 = flag5;
 		bool flipPages = e.Args.Length == 1 && e.Args[0] == "--welcome-pages";
 		string text2 = ((e.Args.Length == 2 && e.Args[0] == "--look") ? e.Args[1] : null);
-		_single = new Mutex(initiallyOwned: true, "Tabby.Dock.SingleInstance", out var createdNew);
+		_single = new Mutex(initiallyOwned: true, TryMode ? "Tabby.Dock.Try" : "Tabby.Dock.SingleInstance", out var createdNew);
 		if (!createdNew & flag2)
 		{
 			createdNew = WaitForOldDock();
@@ -107,20 +110,23 @@ public partial class App : Application
 		MemoryTrim.Start();
 		DockSettings s = (_settings = DockSettings.Load());
 		bool firstRun = s.FirstRun;
-		if (s.FirstRun)
+		if (!TryMode && s.FirstRun)
 		{
 			s.Pinned = DefaultPins();
 			s.StartWithWindows = ReadInstallerAutoStart();
 			s.FirstRun = false;
 			s.Save();
 		}
-		if (!s.TaskbarPinsImported)
+		if (!TryMode && !s.TaskbarPinsImported)
 		{
 			TaskbarPins.Import(s);
 			s.TaskbarPinsImported = true;
 			s.Save();
 		}
-		TaskbarHider.Hide(s);
+		if (!TryMode)
+		{
+			TaskbarHider.Hide(s);
+		}
 		ThemeManager.Apply(s);
 		Flyout.Gpu = s.GpuPanels;
 		DispatcherUnhandledException += (object _, DispatcherUnhandledExceptionEventArgs a) =>
@@ -173,7 +179,10 @@ public partial class App : Application
 		};
 		Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
 		{
-			WinKey.Set(s.WinKeyOpensV);
+			if (!TryMode)
+			{
+				WinKey.Set(s.WinKeyOpensV);
+			}
 			ClipboardHistory.Start();
 			PowerRules.Start(s);
 			Todos.StartReminders();
@@ -197,6 +206,7 @@ public partial class App : Application
 		{
 			warm.Stop();
 			Notifications.Warm();
+			PrivacyWatch.Start();
 			BluetoothBattery.Warm();
 			WifiPanel.Warm(s.WifiScan);
 			AppCatalog.GetAsync();
@@ -216,9 +226,12 @@ public partial class App : Application
 			catch (Exception)
 			{
 			}
-			RegisterLocation();
-			RegisterApplicationRestart(null, 8);
-			TaskbarGuard.Start();
+			if (!TryMode)
+			{
+				RegisterLocation();
+				RegisterApplicationRestart(null, 8);
+				TaskbarGuard.Start();
+			}
 			Updater.Start(s);
 			bool updateShown = Updater.ShowOnDock(s);
 			Updater.Changed += () =>
@@ -229,13 +242,16 @@ public partial class App : Application
 					DockWindow.RebuildAll();
 				}
 			};
-			if (TaskbarPins.FillAppIds(s))
+			if (!TryMode)
 			{
-				s.Save();
+				if (TaskbarPins.FillAppIds(s))
+				{
+					s.Save();
+				}
+				TaskbarPins.ImportJumpPins(s);
+				PinRepair.RepairAll(s);
+				SystemState.RefreshStartWithWindows(s.StartWithWindows);
 			}
-			TaskbarPins.ImportJumpPins(s);
-			PinRepair.RepairAll(s);
-			SystemState.RefreshStartWithWindows(s.StartWithWindows);
 			WarmPanels();
 		};
 		postBoot.Start();
@@ -565,7 +581,7 @@ public partial class App : Application
 			ClipboardHistory.Stop();
 			PowerRules.Stop();
 			TrayHost.Stop();
-			if (TaskbarHider.IsHidden || _settings.TaskbarRestoreState.HasValue)
+			if (!TryMode && (TaskbarHider.IsHidden || _settings.TaskbarRestoreState.HasValue))
 			{
 				TaskbarHider.Restore(_settings);
 			}

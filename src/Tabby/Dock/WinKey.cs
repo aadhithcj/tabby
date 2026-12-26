@@ -90,6 +90,12 @@ public static class WinKey
 
 	private const ushort VkMenu = 18;
 
+	private const ushort VkB = 66;
+
+	private const ushort VkV = 86;
+
+	private const ushort VkReturn = 13;
+
 	private const ushort VkLControl = 162;
 
 	private const ushort VkRControl = 163;
@@ -282,6 +288,21 @@ public static class WinKey
 				}
 				else if ((isDown || isUp) && _winDown && !isWin && !isCtrl)
 				{
+					bool shift = (GetAsyncKeyState(VkShift) & 0x8000) != 0;
+					bool alt = (GetAsyncKeyState(VkMenu) & 0x8000) != 0;
+					if (vkCode == VkB && !_withCtrl && !shift && !alt)
+					{
+						_other = true;
+						if (isDown)
+						{
+							SendMask();
+							Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+							{
+								DockWindow.OpenTrayHere();
+							});
+						}
+						return 1;
+					}
 					_other = true;
 				}
 				else if (isWin && isUp && _winDown)
@@ -397,6 +418,31 @@ public static class WinKey
 			array[vks.Length + i] = KeyInput(vks[vks.Length - 1 - i], KeyUp);
 		}
 		return SendInput((uint)array.Length, array, Marshal.SizeOf<Input>()) == (uint)array.Length;
+	}
+
+	public static bool AnyTriggerKeyDown()
+	{
+		return (GetAsyncKeyState(VkControl) & 0x8000) != 0
+			|| (GetAsyncKeyState(VkShift) & 0x8000) != 0
+			|| (GetAsyncKeyState(VkMenu) & 0x8000) != 0
+			|| (GetAsyncKeyState(LWin) & 0x8000) != 0
+			|| (GetAsyncKeyState(RWin) & 0x8000) != 0
+			|| (GetAsyncKeyState(VkReturn) & 0x8000) != 0;
+	}
+
+	public static void SendPaste()
+	{
+		SendChord(VkControl, VkV);
+	}
+
+	private static void SendMask()
+	{
+		Input[] array = new Input[2]
+		{
+			KeyInput(Mask, 0u),
+			KeyInput(Mask, KeyUp)
+		};
+		SendInput((uint)array.Length, array, Marshal.SizeOf<Input>());
 	}
 
 	private static Input KeyInput(ushort vk, uint flags)

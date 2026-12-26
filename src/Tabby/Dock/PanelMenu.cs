@@ -87,14 +87,14 @@ public static class PanelMenu
 			Child = stackPanel,
 			MinWidth = 210.0,
 			MaxWidth = 320.0
-		}.Res(Border.BackgroundProperty, "Flyout").Res(Border.BorderBrushProperty, "FlyoutEdge");
+		}.Res(Border.BackgroundProperty, "SubMenu").Res(Border.BorderBrushProperty, "FlyoutEdge");
 		Ui.SmoothText(border3, clearType: true);
 		Border element = new Border
 		{
 			CornerRadius = new CornerRadius(12.0),
-			Effect = Ui.Shadow(18.0, 5.0, 0.4),
+			Effect = Ui.Shadow(18.0, 5.0, 0.45),
 			IsHitTestVisible = false
-		}.Res(Border.BackgroundProperty, "Flyout");
+		}.Res(Border.BackgroundProperty, "SubMenu");
 		Grid host = new Grid
 		{
 			Margin = new Thickness(10.0, 4.0, 16.0, 18.0)
@@ -138,6 +138,13 @@ public static class PanelMenu
 			if (PresentationSource.FromVisual(host) is HwndSource hwndSource)
 			{
 				Win32.AddExStyle(hwndSource.Handle, 134217728L, 0L);
+			}
+			if (Motion.On)
+			{
+				Motion.To(host, UIElement.OpacityProperty, 1.0, 120.0, Motion.Out, null, 0.0);
+				ScaleTransform st = Motion.Fx(host, 0.5, above ? 1.0 : 0.0).Scale;
+				Motion.To(st, ScaleTransform.ScaleXProperty, 1.0, 180.0, Motion.Out, null, 0.96);
+				Motion.To(st, ScaleTransform.ScaleYProperty, 1.0, 180.0, Motion.Out, null, 0.96);
 			}
 		};
 		Window owner = Window.GetWindow(anchor);

@@ -429,6 +429,38 @@ public static class ClipboardHistory
 		});
 	}
 
+	public static void SmartPaste(string id, nint targetHwnd)
+	{
+		Select(id);
+		if (targetHwnd == 0 || !Win32.IsWindow(targetHwnd))
+		{
+			return;
+		}
+		System.Threading.Tasks.Task.Run(() =>
+		{
+			if (!Win32.IsForeground(targetHwnd))
+			{
+				Win32.Activate(targetHwnd);
+				long fgWait = Environment.TickCount64 + 400;
+				while (!Win32.IsForeground(targetHwnd) && Environment.TickCount64 < fgWait)
+				{
+					Thread.Sleep(15);
+				}
+			}
+			if (!Win32.IsForeground(targetHwnd))
+			{
+				return;
+			}
+			long keyWait = Environment.TickCount64 + 1200;
+			while (WinKey.AnyTriggerKeyDown() && Environment.TickCount64 < keyWait)
+			{
+				Thread.Sleep(12);
+			}
+			Thread.Sleep(20);
+			WinKey.SendPaste();
+		});
+	}
+
 	private static void Load()
 	{
 		try

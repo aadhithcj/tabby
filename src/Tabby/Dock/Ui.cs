@@ -384,12 +384,20 @@ public static class Ui
 			{
 				Motion.Scale(e, hover);
 			}
+			if (wash != null && wash.Background != tint)
+			{
+				wash.Background = tint;
+			}
 			Motion.Color(tint, Color.FromArgb(20, byte.MaxValue, byte.MaxValue, byte.MaxValue), 120.0);
 		};
 		e.MouseLeave += (object _, MouseEventArgs _) =>
 		{
 			down = false;
 			Motion.Scale(e, 1.0);
+			if (wash != null && wash.Background != tint)
+			{
+				wash.Background = tint;
+			}
 			Motion.Color(tint, Color.FromArgb(0, byte.MaxValue, byte.MaxValue, byte.MaxValue), 200.0);
 		};
 		e.MouseLeftButtonDown += (object _, MouseButtonEventArgs a) =>
@@ -398,6 +406,25 @@ public static class Ui
 			a.Handled = true;
 			tint.BeginAnimation(SolidColorBrush.ColorProperty, null);
 			tint.Color = Color.FromArgb(34, byte.MaxValue, byte.MaxValue, byte.MaxValue);
+			if (wash != null && Motion.On && wash.ActualWidth > 4.0 && wash.ActualHeight > 4.0)
+			{
+				Point pt = a.GetPosition(wash);
+				Point rel = new Point(Math.Clamp(pt.X / wash.ActualWidth, 0.0, 1.0), Math.Clamp(pt.Y / wash.ActualHeight, 0.0, 1.0));
+				RadialGradientBrush spot = new RadialGradientBrush
+				{
+					GradientOrigin = rel,
+					Center = rel,
+					RadiusX = 0.72,
+					RadiusY = 0.72,
+					GradientStops =
+					{
+						new GradientStop(Color.FromArgb(62, byte.MaxValue, byte.MaxValue, byte.MaxValue), 0.0),
+						new GradientStop(Color.FromArgb(26, byte.MaxValue, byte.MaxValue, byte.MaxValue), 0.45),
+						new GradientStop(Color.FromArgb(10, byte.MaxValue, byte.MaxValue, byte.MaxValue), 1.0)
+					}
+				};
+				wash.Background = spot;
+			}
 			Motion.Scale(e, press, 110.0, Motion.Out);
 			if (onDown)
 			{
@@ -409,6 +436,10 @@ public static class Ui
 			if (down)
 			{
 				down = false;
+				if (wash != null && wash.Background != tint)
+				{
+					wash.Background = tint;
+				}
 				Motion.Scale(e, e.IsMouseOver ? hover : 1.0, 520.0, Motion.Bouncy);
 				Motion.Color(tint, Color.FromArgb((byte)(e.IsMouseOver ? 20 : 0), byte.MaxValue, byte.MaxValue, byte.MaxValue), 180.0);
 				a.Handled = true;

@@ -55,6 +55,10 @@ public sealed class TrayPanel : Flyout
 
 	private bool _doubleClicked;
 
+	private int _kbIndex = -1;
+
+	private readonly List<string> _visibleKeys = new List<string>();
+
 	private uint _menuPid;
 
 	private long _menuAt;
@@ -109,6 +113,7 @@ public sealed class TrayPanel : Flyout
 		textBlock2.Margin = new Thickness(4.0, 8.0, 0.0, 0.0);
 		stackPanel.Children.Add(textBlock2);
 		Card.Child = stackPanel;
+		PreviewKeyDown += OnKey;
 		TrayHost.Changed += Sync;
 		TrayApps.Changed += Sync;
 		Gone += () =>
@@ -132,8 +137,90 @@ public sealed class TrayPanel : Flyout
 		Sync(force: true);
 	}
 
+	public void FocusFirst()
+	{
+		Sync(force: true);
+		if (_visibleKeys.Count > 0)
+		{
+			SelectKeyIndex(0);
+		}
+		else
+		{
+			_kbIndex = -1;
+		}
+	}
+
+	private void OnKey(object sender, KeyEventArgs e)
+	{
+		if (PanelMenu.IsOpen || _visibleKeys.Count == 0)
+		{
+			return;
+		}
+		int idx = _kbIndex < 0 ? 0 : _kbIndex;
+		int step = e.Key switch
+		{
+			Key.Left => -1,
+			Key.Right => 1,
+			Key.Up => -5,
+			Key.Down => 5,
+			_ => 0
+		};
+		if (step != 0)
+		{
+			e.Handled = true;
+			SelectKeyIndex(Math.Clamp(idx + step, 0, _visibleKeys.Count - 1));
+			return;
+		}
+		if (_kbIndex < 0 || _kbIndex >= _visibleKeys.Count)
+		{
+			return;
+		}
+		TrayIcon? icon = Find(_visibleKeys[_kbIndex]);
+		if ((object)icon == null)
+		{
+			return;
+		}
+		if (e.Key == Key.Return || e.Key == Key.Space)
+		{
+			e.Handled = true;
+			SendHere(icon, TrayHost.Press.Left);
+		}
+		else if (e.Key == Key.Apps || (e.Key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)))
+		{
+			e.Handled = true;
+			if (_tiles.TryGetValue(icon.Key, out var pair))
+			{
+				ShowMenu(icon, pair.Tile);
+			}
+		}
+	}
+
+	private void SelectKeyIndex(int idx)
+	{
+		_kbIndex = idx;
+		for (int i = 0; i < _visibleKeys.Count; i++)
+		{
+			if (_tiles.TryGetValue(_visibleKeys[i], out var pair))
+			{
+				bool active = i == _kbIndex;
+				pair.Tile.BorderThickness = new Thickness(active ? 1.5 : 0.0);
+				if (active)
+				{
+					pair.Tile.Res(Border.BorderBrushProperty, "Accent");
+					pair.Tile.Res(Border.BackgroundProperty, "AccentSoft");
+				}
+				else
+				{
+					pair.Tile.BorderBrush = Brushes.Transparent;
+					pair.Tile.Background = Brushes.Transparent;
+				}
+			}
+		}
+	}
+
 	protected override void OnOpening()
 	{
+		_kbIndex = -1;
 		Sync(force: true);
 		foreach (var value in _tiles.Values)
 		{
@@ -214,6 +301,22 @@ public sealed class TrayPanel : Flyout
 		IReadOnlyList<TrayIcon> icons = TrayHost.Icons;
 		List<TrayIcon> list = icons.Where((TrayIcon i) => !TrayApps.OnDock(i) && !TrayApps.Hidden(i)).ToList();
 		List<TrayIcon> list2 = icons.Where(TrayApps.Hidden).ToList();
+		_visibleKeys.Clear();
+		foreach (TrayIcon i in list)
+		{
+			_visibleKeys.Add(i.Key);
+		}
+		if (_showHidden)
+		{
+			foreach (TrayIcon i in list2)
+			{
+				_visibleKeys.Add(i.Key);
+			}
+		}
+		if (_kbIndex >= _visibleKeys.Count)
+		{
+			_kbIndex = _visibleKeys.Count - 1;
+		}
 		int num = Enumerable.Count(icons, TrayApps.OnDock);
 		HashSet<string> keep = (from i in list.Concat(list2)
 			select i.Key).ToHashSet();

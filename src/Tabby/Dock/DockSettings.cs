@@ -73,6 +73,10 @@ public sealed class DockSettings : IDockLayout
 
 	public bool Animations { get; set; } = true;
 
+	public string MotionStyle { get; set; } = "Springy";
+
+	public string MotionSpeed { get; set; } = "Normal";
+
 	public string HoverLight { get; set; } = "Sheen";
 
 	public bool BoldText { get; set; } = true;

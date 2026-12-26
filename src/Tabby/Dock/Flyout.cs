@@ -111,6 +111,8 @@ public class Flyout : Window
 
 	protected DockWindow? Dock => _dock ?? DockWindow.Current;
 
+	internal nint PreviousWindow => _before;
+
 	public event Action? Shown;
 
 	public event Action? Dismissed;
@@ -723,10 +725,10 @@ public class Flyout : Window
 				return;
 			}
 			Snapshot(on: true);
-			Motion.To(_host, UIElement.OpacityProperty, 0.0, 110.0, Motion.Out, Finish);
-			Motion.To(_scale, ScaleTransform.ScaleXProperty, 0.97, 130.0, Motion.Out);
-			Motion.To(_scale, ScaleTransform.ScaleYProperty, 0.97, 130.0, Motion.Out);
-			Motion.To(_move, TranslateTransform.YProperty, 6.0, 130.0, Motion.Out);
+			Motion.To(_host, UIElement.OpacityProperty, 0.0, 110.0, Motion.Retreat, Finish);
+			Motion.To(_scale, ScaleTransform.ScaleXProperty, 0.97, 130.0, Motion.Retreat);
+			Motion.To(_scale, ScaleTransform.ScaleYProperty, 0.97, 130.0, Motion.Retreat);
+			Motion.To(_move, TranslateTransform.YProperty, 6.0, 130.0, Motion.Retreat);
 		}
 		void Finish()
 		{
